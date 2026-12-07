@@ -1,0 +1,18 @@
+title = "JARVIS Gitleaks Configuration"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Allow documented non-secret placeholders only"
+paths = [
+  '''^\.env\.example$''',
+  '''^docker-compose\.yml$''',
+]
+regexes = [
+  '''replace-me''',
+  '''jarvis_local_dev''',
+  '''jarvis_app_local''',
+  '''jarvisminio_local_dev''',
+  '''local-dev-only-jwt-secret-change-in-prod''',
+]

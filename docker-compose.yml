@@ -1,0 +1,125 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: jarvis-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-jarvis}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-jarvis_local_dev}
+      POSTGRES_DB: ${POSTGRES_DB:-jarvis}
+    ports:
+      - "5432:5432"
+    volumes:
+      - jarvis_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-jarvis} -d $${POSTGRES_DB:-jarvis}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: jarvis-redis
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  minio:
+    image: minio/minio:RELEASE.2025-02-18T16-25-55Z
+    container_name: jarvis-minio
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-jarvisminio}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-jarvisminio_local_dev}
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - jarvis_miniodata:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  minio-init:
+    image: minio/mc:RELEASE.2025-02-15T10-36-16Z
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: >
+      /bin/sh -c "
+      mc alias set local http://minio:9000 $${MINIO_ROOT_USER:-jarvisminio} $${MINIO_ROOT_PASSWORD:-jarvisminio_local_dev};
+      mc mb --ignore-existing local/$${OBJECT_STORAGE_BUCKET:-jarvis-local};
+      mc anonymous set none local/$${OBJECT_STORAGE_BUCKET:-jarvis-local};
+      exit 0;
+      "
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: jarvis-backend
+    environment:
+      APP_ENV: ${APP_ENV:-local}
+      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://jarvis_app:jarvis_app_local@postgres:5432/jarvis}
+      DATABASE_ADMIN_URL: ${DATABASE_ADMIN_URL:-postgresql://jarvis:jarvis_local_dev@postgres:5432/jarvis}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      AUTH_ISSUER: ${AUTH_ISSUER:-https://auth.example.com/}
+      AUTH_AUDIENCE: ${AUTH_AUDIENCE:-jarvis-api}
+      AUTH_MODE: ${AUTH_MODE:-mock}
+      JWT_SECRET: ${JWT_SECRET:-local-dev-only-jwt-secret-change-in-prod}
+      AI_PROVIDER: ${AI_PROVIDER:-mock}
+      AI_API_KEY: ${AI_API_KEY:-replace-me}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-model-name}
+      VOICE_PROVIDER: ${VOICE_PROVIDER:-provider-name}
+      OBJECT_STORAGE_ENDPOINT: ${OBJECT_STORAGE_ENDPOINT:-http://minio:9000}
+      OBJECT_STORAGE_BUCKET: ${OBJECT_STORAGE_BUCKET:-jarvis-local}
+      SECRETS_BACKEND: ${SECRETS_BACKEND:-vault}
+      ENVELOPE_SIGNING_KEY_REF: ${ENVELOPE_SIGNING_KEY_REF:-secret://jarvis/envelope-signing}
+      PUSH_CREDENTIALS_REF: ${PUSH_CREDENTIALS_REF:-secret://jarvis/fcm}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:1420,http://localhost:8081}
+      DEFAULT_MONTHLY_BUDGET: ${DEFAULT_MONTHLY_BUDGET:-25.00}
+      SENTRY_DSN: ${SENTRY_DSN:-}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    command: >
+      /bin/sh -c "
+      alembic -c alembic.ini upgrade head &&
+      uvicorn jarvis.api.app:create_app --factory --host 0.0.0.0 --port 8000
+      "
+
+  worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: jarvis-worker
+    environment:
+      APP_ENV: ${APP_ENV:-local}
+      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://jarvis_app:jarvis_app_local@postgres:5432/jarvis}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    command: ["python", "-m", "jarvis.workers.main"]
+
+volumes:
+  jarvis_pgdata:
+  jarvis_miniodata:
