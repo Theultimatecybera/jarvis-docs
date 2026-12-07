@@ -127,6 +127,29 @@ jobs:
       - name: Test
         run: npm test
 
+  bridge:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: bridge
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install bridge and dev tools
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+      - name: Lint and format check
+        run: |
+          ruff check jarvis_bridge tests
+          ruff format --check jarvis_bridge tests
+      - name: Type check
+        run: mypy jarvis_bridge
+      - name: Unit tests
+        run: pytest -v -rs
+
   docker-live-smoke:
     runs-on: ubuntu-latest
     steps:
