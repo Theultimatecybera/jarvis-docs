@@ -16,6 +16,12 @@ def test_s36_redact_text_and_mapping() -> None:
     cleaned = redact_text(raw)
     assert "eyJhbGciOiJIUzI1NiJ9" not in cleaned
     assert "sk-proj-" not in cleaned
+    assert "secret_ws_ticket_123" not in redact_text(
+        "GET /ws/v1/session?ticket=secret_ws_ticket_123"
+    )
+    assert "my_jwt_val" not in redact_text(
+        "GET /ws/v1/session?token=my_jwt_val&last_event_id=evt_1"
+    )
 
     nested = redact_mapping(
         {

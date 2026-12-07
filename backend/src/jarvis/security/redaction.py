@@ -36,6 +36,7 @@ _SECRET_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     ),
     (re.compile(r"\bgh[pousr]_[A-Za-z0-9]{16,}\b"), "[REDACTED_GH_TOKEN]"),
     (re.compile(r"\bAIza[0-9A-Za-z\-_]{30,}\b"), "[REDACTED_GOOGLE_KEY]"),
+    (re.compile(r"([?&](?:token|access_token|ticket)=)[^&\s\"']+"), r"\1[REDACTED]"),
     (re.compile(r"-----BEGIN [^-]+-----.*?-----END [^-]+-----", re.DOTALL), "[REDACTED_KEY_BLOCK]"),
 ]
 

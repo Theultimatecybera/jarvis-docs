@@ -105,6 +105,26 @@ jobs:
         run: npm run typecheck
       - name: Test
         run: npm test
+
+  docker-live-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Start docker compose stack
+        run: docker compose up -d --build
+      - name: Install smoke client dependencies
+        run: pip install httpx==0.29.0 websockets==17.4
+      - name: Verify live HTTP + real WebSocket streaming and reconnect replay
+        run: python3 tools/smoke_ws_live.py --base-url http://localhost:8000 --wait-seconds 60
+      - name: Dump compose logs on failure
+        if: failure()
+        run: docker compose logs --no-color
+      - name: Tear down docker compose stack
+        if: always()
+        run: docker compose down -v
       - name: Build frontend
         run: npm run build
 
@@ -126,3 +146,23 @@ jobs:
         run: npm run typecheck
       - name: Test
         run: npm test
+
+  docker-live-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Start docker compose stack
+        run: docker compose up -d --build
+      - name: Install smoke client dependencies
+        run: pip install httpx==0.29.0 websockets==17.4
+      - name: Verify live HTTP + real WebSocket streaming and reconnect replay
+        run: python3 tools/smoke_ws_live.py --base-url http://localhost:8000 --wait-seconds 60
+      - name: Dump compose logs on failure
+        if: failure()
+        run: docker compose logs --no-color
+      - name: Tear down docker compose stack
+        if: always()
+        run: docker compose down -v

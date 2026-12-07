@@ -45,6 +45,10 @@ def configure_logging(level: str = "INFO") -> None:
     handler = logging.StreamHandler()
     handler.setFormatter(JsonRedactingFormatter())
     root.handlers = [handler]
+    for uv_name in ("uvicorn", "uvicorn.error", "uvicorn.access"):
+        uv_logger = logging.getLogger(uv_name)
+        uv_logger.handlers = [handler]
+        uv_logger.propagate = False
 
 
 def get_logger(name: str) -> logging.Logger:
