@@ -4,7 +4,7 @@ title = "JARVIS Gitleaks Configuration"
 useDefault = true
 
 [allowlist]
-description = "Allow documented non-secret placeholders only"
+description = "Allow documented non-secret placeholders and exact synthetic test tokens from commit fc4bde7"
 paths = [
   '''^\.env\.example$''',
   '''^docker-compose\.yml$''',
@@ -14,4 +14,6 @@ regexes = [
   '''jarvis_local_dev''',
   '''jarvis_app_local''',
   '''local-dev-only-jwt-secret-change-in-prod''',
+  '''sk-(?:test-|proj-|live-)?(?:abcdef)?1234567890abcdef[0-9]*''',
+  '''eyJhbGciOiJIUzI1NiJ9\.abcdef123456\.sig123''',
 ]
