@@ -11,6 +11,7 @@ from pydantic import ValidationError
 from jarvis.errors import ErrorCode, JarvisError
 from jarvis.orchestrator.auth_service import AuthService
 from jarvis.orchestrator.chat_service import ChatService
+from jarvis.orchestrator.task_service import TaskService
 from jarvis.schemas import MessageCreateRequest, WsClientMessage, WsServerEvent
 
 router = APIRouter(tags=["websocket"])
@@ -57,6 +58,7 @@ async def session_ws(ws: WebSocket) -> None:
         return
 
     await ws.accept()
+    chat_service.event_buffer.register_socket(claims.user_id, ws)
     seq_counter = [0]
 
     # Support reconnect replay via query param (last_event_id)
@@ -93,14 +95,37 @@ async def session_ws(ws: WebSocket) -> None:
                         await ws.send_json(replayed.model_dump(mode="json"))
                 continue
 
-            if client_msg.type in {"task.cancel", "voice.activity"}:
+            if client_msg.type == "voice.activity":
                 await _send_error(
                     ws,
                     seq_counter=seq_counter,
                     code=ErrorCode.CONFLICT,
-                    message="Tasks and voice are not enabled in Phase 1.",
+                    message="Voice is not enabled in this slice.",
                     retryable=False,
                 )
+                continue
+
+            if client_msg.type == "task.cancel":
+                if client_msg.task_id is None:
+                    await _send_error(
+                        ws,
+                        seq_counter=seq_counter,
+                        code=ErrorCode.VALIDATION_ERROR,
+                        message="task_id is required for task.cancel.",
+                        retryable=False,
+                    )
+                    continue
+                task_service: TaskService = ws.app.state.task_service
+                try:
+                    await task_service.cancel_task(claims.user_id, client_msg.task_id)
+                except JarvisError as exc:
+                    await _send_error(
+                        ws,
+                        seq_counter=seq_counter,
+                        code=exc.code,
+                        message=exc.message,
+                        retryable=exc.retryable,
+                    )
                 continue
 
             # message.create
@@ -144,3 +169,5 @@ async def session_ws(ws: WebSocket) -> None:
                 )
     except WebSocketDisconnect:
         return
+    finally:
+        chat_service.event_buffer.unregister_socket(claims.user_id, ws)

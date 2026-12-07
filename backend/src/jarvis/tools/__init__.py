@@ -1,1 +1,1 @@
-"""Tools package (Phase 4; boundary reserved per LLD section 1)."""
+"""Code-defined Tool Registry for the vertical slice (TOOL_REGISTRY.md)."""

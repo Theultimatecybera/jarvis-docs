@@ -17,7 +17,7 @@ from jarvis.api.app import create_app
 from jarvis.config import Settings
 from jarvis.database.models import Base
 from jarvis.database.session import normalize_async_database_url
-from tests.oidc_stub import TestOIDCProvider
+from tests.oidc_stub import TestOIDCProvider, TestStepUpProvider
 
 _SKIPPED_TESTS: list[str] = []
 
@@ -78,6 +78,7 @@ async def app(test_settings: Settings, db_engine: AsyncEngine) -> FastAPI:
         engine=db_engine,
         ai_provider=MockAIProvider(),
         oidc_provider=TestOIDCProvider(),
+        step_up_provider=TestStepUpProvider(),
         enable_redis=bool(test_settings.redis_url),
     )
 

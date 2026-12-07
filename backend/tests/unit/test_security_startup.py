@@ -10,7 +10,9 @@ from pydantic import ValidationError
 
 from jarvis.api.app import create_app
 from jarvis.config import Settings
+from jarvis.security.envelopes import ServerKeyset
 from jarvis.security.oidc import MockOIDCProvider, build_oidc_provider
+from jarvis.security.step_up import MockStepUpProvider, build_step_up_provider
 
 
 def test_mock_oidc_provider_refuses_non_local_environments() -> None:
@@ -87,3 +89,25 @@ def test_local_app_starts_when_object_storage_env_unset(
         resp = client.get("/healthz")
         assert resp.status_code == 200
         assert resp.json()["data"]["status"] == "ok"
+
+
+def test_mock_step_up_and_ephemeral_signing_key_refuse_non_local() -> None:
+    local_cfg = Settings(_env_file=None, APP_ENV="local")
+    MockStepUpProvider(local_cfg)
+    assert ServerKeyset.from_settings(local_cfg).key_id
+
+    for env in ("test", "staging", "production"):
+        cfg = Settings(
+            _env_file=None,
+            APP_ENV=env,
+            AUTH_MODE="oidc",
+            STEP_UP_MODE="mock",
+            JWT_SECRET="non-local-valid-secret-at-least-32-chars",
+        )
+        with pytest.raises(RuntimeError, match="APP_ENV"):
+            MockStepUpProvider(cfg)
+        with pytest.raises(RuntimeError, match="STEP_UP_MODE"):
+            build_step_up_provider(cfg)
+        if env != "test":
+            with pytest.raises(RuntimeError, match="ENVELOPE_SIGNING_PRIVATE_KEY_B64"):
+                ServerKeyset.from_settings(cfg)

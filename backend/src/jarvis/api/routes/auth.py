@@ -9,6 +9,7 @@ from jarvis.api.dependencies import (
     get_auth_service,
     get_current_claims,
     get_request_id,
+    get_step_up_service,
 )
 from jarvis.errors import ErrorCode, JarvisError
 from jarvis.orchestrator.auth_service import AuthService
@@ -17,8 +18,11 @@ from jarvis.schemas import (
     AuthTokensData,
     LoginRequest,
     RefreshRequest,
+    StepUpData,
+    StepUpRequest,
     WsTicketData,
 )
+from jarvis.security.step_up import StepUpTokenService
 from jarvis.security.tokens import AccessClaims
 
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
@@ -80,3 +84,22 @@ async def ws_ticket(
 ) -> ApiResponse[WsTicketData]:
     data = await auth_service.issue_ws_ticket(claims.user_id, claims.session_id, claims.device_id)
     return ApiResponse(request_id=get_request_id(request), data=data)
+
+
+@router.post("/step-up", response_model=ApiResponse[StepUpData])
+async def step_up(
+    request: Request,
+    req: StepUpRequest,
+    claims: AccessClaims = Depends(get_current_claims),
+    step_up_service: StepUpTokenService = Depends(get_step_up_service),
+) -> ApiResponse[StepUpData]:
+    token, expires_in, expires_at = await step_up_service.issue(
+        user_id=claims.user_id,
+        session_id=claims.session_id,
+        method=req.method,
+        assertion=req.assertion,
+    )
+    return ApiResponse(
+        request_id=get_request_id(request),
+        data=StepUpData(step_up_token=token, expires_in=expires_in, expires_at=expires_at),
+    )

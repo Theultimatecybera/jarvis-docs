@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
-from fastapi import Depends, Request
+from fastapi import Depends, Header, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
+from jarvis.bridge_gateway.hub import BridgeHub
+from jarvis.bridge_gateway.pairing import PairingService
 from jarvis.errors import ErrorCode, JarvisError
 from jarvis.monitoring.logging import device_id_var, user_id_var
 from jarvis.monitoring.rate_limit import RateLimiter, RateLimitResult
 from jarvis.orchestrator.auth_service import AuthService
 from jarvis.orchestrator.chat_service import ChatService
+from jarvis.orchestrator.task_service import TaskService
+from jarvis.security.step_up import StepUpClaims, StepUpTokenService
 from jarvis.security.tokens import AccessClaims, decode_access_token
 
 _bearer = HTTPBearer(auto_error=False)
@@ -32,6 +36,26 @@ def get_chat_service(request: Request) -> ChatService:
 def get_rate_limiter(request: Request) -> RateLimiter:
     limiter: RateLimiter = request.app.state.rate_limiter
     return limiter
+
+
+def get_step_up_service(request: Request) -> StepUpTokenService:
+    svc: StepUpTokenService = request.app.state.step_up_service
+    return svc
+
+
+def get_pairing_service(request: Request) -> PairingService:
+    svc: PairingService = request.app.state.pairing_service
+    return svc
+
+
+def get_task_service(request: Request) -> TaskService:
+    svc: TaskService = request.app.state.task_service
+    return svc
+
+
+def get_bridge_hub(request: Request) -> BridgeHub:
+    hub: BridgeHub = request.app.state.bridge_hub
+    return hub
 
 
 async def enforce_ip_rate_limit(
@@ -60,3 +84,15 @@ async def get_current_claims(
     user_id_var.set(str(claims.user_id))
     device_id_var.set(str(claims.device_id) if claims.device_id else None)
     return claims
+
+
+async def require_step_up(
+    x_step_up_token: str | None = Header(default=None, alias="X-Step-Up-Token"),
+    claims: AccessClaims = Depends(get_current_claims),
+    step_up_service: StepUpTokenService = Depends(get_step_up_service),
+) -> StepUpClaims:
+    return step_up_service.verify(
+        x_step_up_token,
+        expected_user_id=claims.user_id,
+        expected_session_id=claims.session_id,
+    )

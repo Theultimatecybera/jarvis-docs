@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from uuid import UUID
+
 from jarvis.errors import ErrorCode, JarvisError
 from jarvis.schemas import LoginRequest
 from jarvis.security.oidc import OIDCIdentity, OIDCProvider
+from jarvis.security.step_up import StepUpProvider
 
 
 class TestOIDCProvider(OIDCProvider):
@@ -23,3 +26,11 @@ class TestOIDCProvider(OIDCProvider):
             display_name=display_name,
             locale="en",
         )
+
+
+class TestStepUpProvider(StepUpProvider):
+    """Test-suite step-up stub so APP_ENV=test can run without MockStepUpProvider."""
+
+    async def verify_assertion(self, *, user_id: UUID, method: str, assertion: str) -> None:
+        if assertion != "test-step-up-valid":
+            raise JarvisError(ErrorCode.PERMISSION_DENIED, "Invalid test step-up assertion.")

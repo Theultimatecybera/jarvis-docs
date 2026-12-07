@@ -30,11 +30,16 @@ class Settings(BaseSettings):
     auth_issuer: str = Field(default="https://auth.example.com/", alias="AUTH_ISSUER")
     auth_audience: str = Field(default="jarvis-api", alias="AUTH_AUDIENCE")
     auth_mode: str = Field(default="mock", alias="AUTH_MODE")
+    step_up_mode: str = Field(default="mock", alias="STEP_UP_MODE")
     allow_registration: bool = Field(default=False, alias="ALLOW_REGISTRATION")
     jwt_secret: str | None = Field(default=None, alias="JWT_SECRET")
     access_token_ttl_seconds: int = Field(default=900, alias="ACCESS_TOKEN_TTL_SECONDS")
     refresh_token_ttl_seconds: int = Field(default=2592000, alias="REFRESH_TOKEN_TTL_SECONDS")
     ws_ticket_ttl_seconds: int = Field(default=30, alias="WS_TICKET_TTL_SECONDS")
+    step_up_ttl_seconds: int = Field(default=300, alias="STEP_UP_TTL_SECONDS")
+    approval_ttl_seconds: int = Field(default=120, alias="APPROVAL_TTL_SECONDS")
+    envelope_ttl_seconds: int = Field(default=120, alias="ENVELOPE_TTL_SECONDS")
+    envelope_clock_skew_seconds: int = Field(default=30, alias="ENVELOPE_CLOCK_SKEW_SECONDS")
 
     ai_provider: str = Field(default="mock", alias="AI_PROVIDER")
     ai_api_key: str = Field(default="replace-me", alias="AI_API_KEY")
@@ -53,6 +58,11 @@ class Settings(BaseSettings):
         default="secret://jarvis/envelope-signing",
         alias="ENVELOPE_SIGNING_KEY_REF",
     )
+    envelope_signing_private_key_b64: str | None = Field(
+        default=None,
+        alias="ENVELOPE_SIGNING_PRIVATE_KEY_B64",
+    )
+    server_key_id: str = Field(default="srv-key-1", alias="SERVER_KEY_ID")
     push_credentials_ref: str = Field(
         default="secret://jarvis/fcm",
         alias="PUSH_CREDENTIALS_REF",

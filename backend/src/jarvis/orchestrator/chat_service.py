@@ -8,12 +8,15 @@ from collections import defaultdict, deque
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from decimal import Decimal
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 from uuid import UUID, uuid4
 
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+if TYPE_CHECKING:
+    from fastapi import WebSocket
 
 from jarvis.ai.providers.base import AIProvider, ChatMessage
 from jarvis.config import Settings
@@ -93,6 +96,26 @@ class WsEventBuffer:
         self._max = max_events_per_user
         self._redis = redis
         self._local: dict[UUID, deque[WsServerEvent]] = defaultdict(lambda: deque(maxlen=self._max))
+        self._sockets: dict[UUID, set[WebSocket]] = defaultdict(set)
+
+    def register_socket(self, user_id: UUID, ws: WebSocket) -> None:
+        self._sockets[user_id].add(ws)
+
+    def unregister_socket(self, user_id: UUID, ws: WebSocket) -> None:
+        conns = self._sockets.get(user_id)
+        if conns is not None:
+            conns.discard(ws)
+
+    async def publish(self, user_id: UUID, event: WsServerEvent) -> None:
+        await self.record(user_id, event)
+        stale: list[WebSocket] = []
+        for ws in list(self._sockets.get(user_id, ())):
+            try:
+                await ws.send_json(event.model_dump(mode="json"))
+            except Exception:
+                stale.append(ws)
+        for ws in stale:
+            self.unregister_socket(user_id, ws)
 
     async def record(self, user_id: UUID, event: WsServerEvent) -> None:
         self._local[user_id].append(event)

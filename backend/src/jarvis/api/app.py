@@ -14,17 +14,24 @@ from jarvis.ai.providers import AIProvider, build_ai_provider
 from jarvis.api.middleware import register_middleware_and_handlers
 from jarvis.api.routes import (
     activity,
+    approvals,
     auth,
     conversations,
     devices,
+    emergency_stop,
     health,
     me,
+    tasks,
+    tools,
     usage,
     ws,
+    ws_bridge,
 )
 from jarvis.api.routes import (
     settings as settings_routes,
 )
+from jarvis.bridge_gateway.hub import BridgeHub
+from jarvis.bridge_gateway.pairing import PairingService
 from jarvis.config import Settings, get_settings
 from jarvis.database.session import create_db_engine, create_session_factory
 from jarvis.monitoring.logging import configure_logging
@@ -32,8 +39,13 @@ from jarvis.monitoring.otel import configure_otel
 from jarvis.monitoring.rate_limit import RateLimiter
 from jarvis.orchestrator.auth_service import AuthService
 from jarvis.orchestrator.chat_service import ChatService, WsEventBuffer
+from jarvis.orchestrator.planner import TaskPlanner
+from jarvis.orchestrator.task_service import TaskService
+from jarvis.security.envelopes import ServerKeyset
 from jarvis.security.oidc import OIDCProvider, build_oidc_provider
+from jarvis.security.step_up import StepUpProvider, StepUpTokenService, build_step_up_provider
 from jarvis.security.tokens import WsTicketStore
+from jarvis.tools.registry import ToolRegistry
 
 
 def create_app(
@@ -42,6 +54,8 @@ def create_app(
     engine: AsyncEngine | None = None,
     ai_provider: AIProvider | None = None,
     oidc_provider: OIDCProvider | None = None,
+    step_up_provider: StepUpProvider | None = None,
+    server_keyset: ServerKeyset | None = None,
     redis_client: Redis | None = None,
     enable_redis: bool = True,
 ) -> FastAPI:
@@ -58,6 +72,11 @@ def create_app(
 
     resolved_oidc = oidc_provider or build_oidc_provider(cfg)
     resolved_ai = ai_provider or build_ai_provider(cfg)
+    resolved_step_up = step_up_provider or build_step_up_provider(cfg)
+    resolved_keyset = server_keyset or ServerKeyset.from_settings(cfg)
+    tool_registry = ToolRegistry()
+    planner = TaskPlanner(ai_provider=resolved_ai, registry=tool_registry)
+    bridge_hub = BridgeHub(settings=cfg, redis=redis_conn)
     ticket_store = WsTicketStore(ttl_seconds=cfg.ws_ticket_ttl_seconds, redis=redis_conn)
     event_buffer = WsEventBuffer(redis=redis_conn)
     rate_limiter = RateLimiter(
@@ -92,13 +111,36 @@ def create_app(
         ai_provider=resolved_ai,
         event_buffer=event_buffer,
     )
+    app.state.step_up_service = StepUpTokenService(settings=cfg, provider=resolved_step_up)
+    app.state.pairing_service = PairingService(
+        session_factory=session_factory,
+        server_keyset=resolved_keyset,
+    )
+    app.state.bridge_hub = bridge_hub
+    app.state.tool_registry = tool_registry
+    app.state.server_keyset = resolved_keyset
+    app.state.task_service = TaskService(
+        settings=cfg,
+        session_factory=session_factory,
+        planner=planner,
+        registry=tool_registry,
+        server_keyset=resolved_keyset,
+        bridge_hub=bridge_hub,
+        event_buffer=event_buffer,
+    )
 
     app.add_middleware(
         CORSMiddleware,
         allow_origins=cfg.cors_origins_list,
         allow_credentials=False,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "X-Request-ID"],
+        allow_headers=[
+            "Authorization",
+            "Content-Type",
+            "Idempotency-Key",
+            "X-Request-ID",
+            "X-Step-Up-Token",
+        ],
     )
     register_middleware_and_handlers(app)
 
@@ -110,6 +152,11 @@ def create_app(
     app.include_router(settings_routes.router)
     app.include_router(usage.router)
     app.include_router(activity.router)
+    app.include_router(tasks.router)
+    app.include_router(approvals.router)
+    app.include_router(emergency_stop.router)
+    app.include_router(tools.router)
     app.include_router(ws.router)
+    app.include_router(ws_bridge.router)
 
     return app

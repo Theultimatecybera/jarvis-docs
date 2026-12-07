@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import re
 from collections.abc import AsyncIterator
 from decimal import Decimal
 
@@ -15,8 +17,95 @@ class MockAIProvider(AIProvider):
     provider_name = "mock"
     model_name = "jarvis-mock-v1"
 
+    def _build_planner_json(self, goal: str) -> str:
+        lower = goal.strip().lower()
+        if any(kw in lower for kw in ("list app", "show app", "installed app", "available app")):
+            return json.dumps(
+                {
+                    "kind": "plan",
+                    "summary": "List allowlisted desktop applications",
+                    "steps": [
+                        {
+                            "step_id": "s1",
+                            "agent": "desktop_agent",
+                            "tool_id": "app.list",
+                            "args": {},
+                            "depends_on": [],
+                            "rationale": "Inspect available allowlisted desktop apps",
+                        }
+                    ],
+                    "clarification_question": None,
+                    "answer": None,
+                }
+            )
+
+        match = re.search(
+            r"\b(?:open|launch|start)\s+([a-zA-Z0-9._-]+)\b",
+            lower,
+        )
+        if not match:
+            hindi_match = re.search(
+                r"\b([a-zA-Z0-9._-]+)\s+(?:kholo|khol|chalao|chalu)\b",
+                lower,
+            )
+            match = hindi_match
+        if match:
+            target = match.group(1)
+            if target in {"something", "anything", "app", "it", "this"}:
+                return json.dumps(
+                    {
+                        "kind": "clarify",
+                        "summary": "Need specific application name",
+                        "steps": [],
+                        "clarification_question": "Which application would you like me to open?",
+                        "answer": None,
+                    }
+                )
+            return json.dumps(
+                {
+                    "kind": "plan",
+                    "summary": f"Launch {target}",
+                    "steps": [
+                        {
+                            "step_id": "s1",
+                            "agent": "desktop_agent",
+                            "tool_id": "app.launch",
+                            "args": {"app_id": target},
+                            "depends_on": [],
+                            "rationale": f"User asked to launch {target}",
+                        }
+                    ],
+                    "clarification_question": None,
+                    "answer": None,
+                }
+            )
+
+        if any(kw in lower for kw in ("open", "launch", "start")):
+            return json.dumps(
+                {
+                    "kind": "clarify",
+                    "summary": "Application name missing",
+                    "steps": [],
+                    "clarification_question": "Which application should I launch?",
+                    "answer": None,
+                }
+            )
+
+        return json.dumps(
+            {
+                "kind": "direct_answer",
+                "summary": "Direct response without tool execution",
+                "steps": [],
+                "clarification_question": None,
+                "answer": self._build_reply([ChatMessage(role="user", content=goal)], "auto"),
+            }
+        )
+
     def _build_reply(self, messages: list[ChatMessage], preferred_language: str) -> str:
+        sys_msg = next((m.content for m in messages if m.role == "system"), "")
         last_user = next((m.content for m in reversed(messages) if m.role == "user"), "")
+        if sys_msg.startswith("[JARVIS_PLANNER_V1]"):
+            return self._build_planner_json(last_user)
         lang = preferred_language if preferred_language != "auto" else detect_language(last_user)
 
         if lang == "hi":

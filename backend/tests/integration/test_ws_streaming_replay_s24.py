@@ -7,7 +7,7 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
-from tests.oidc_stub import TestOIDCProvider
+from tests.oidc_stub import TestOIDCProvider, TestStepUpProvider
 
 from jarvis.ai.providers import MockAIProvider
 from jarvis.api.app import create_app
@@ -22,6 +22,7 @@ def test_s24_ws_ticket_auth_streaming_and_reconnect_replay(
         settings=test_settings,
         ai_provider=MockAIProvider(),
         oidc_provider=TestOIDCProvider(),
+        step_up_provider=TestStepUpProvider(),
         enable_redis=bool(test_settings.redis_url),
     )
 
