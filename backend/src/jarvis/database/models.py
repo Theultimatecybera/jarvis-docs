@@ -21,6 +21,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -190,7 +191,9 @@ class UsageRecord(Base):
     input_units: Mapped[int] = mapped_column(Integer, nullable=False)
     output_units: Mapped[int] = mapped_column(Integer, nullable=False)
     estimated_cost: Mapped[Decimal] = mapped_column(Numeric(12, 6), nullable=False)
-    task_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    task_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("tasks.id", ondelete="SET NULL"), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utcnow, server_default=func.now()
     )
@@ -241,7 +244,9 @@ class ExecutionLog(Base):
         Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
     seq: Mapped[int] = mapped_column(BigInteger, nullable=False)
-    task_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    task_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("tasks.id", ondelete="SET NULL"), nullable=True
+    )
     step_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
     device_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
     tool_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
@@ -254,4 +259,166 @@ class ExecutionLog(Base):
     hash: Mapped[bytes] = mapped_column(LargeBinary(32), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utcnow
+    )
+
+
+class Task(Base):
+    __tablename__ = "tasks"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('CREATED', 'PLANNING', 'CLARIFICATION_NEEDED', 'POLICY_CHECK', "
+            "'WAITING_APPROVAL', 'QUEUED', 'RUNNING', 'SUCCEEDED', 'FAILED', 'CANCELLED', "
+            "'TIMED_OUT', 'REJECTED', 'EXPIRED', 'DENIED')",
+            name="ck_tasks_status",
+        ),
+        CheckConstraint("priority IN ('LOW', 'NORMAL', 'HIGH')", name="ck_tasks_priority"),
+        Index("ix_tasks_user_status_created", "user_id", "status", "created_at"),
+        Index(
+            "uq_tasks_user_idempotency_key",
+            "user_id",
+            "idempotency_key",
+            unique=True,
+            postgresql_where=text("idempotency_key IS NOT NULL"),
+            sqlite_where=text("idempotency_key IS NOT NULL"),
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    conversation_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("conversations.id", ondelete="SET NULL"), nullable=True
+    )
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="CREATED")
+    priority: Mapped[str] = mapped_column(String(16), nullable=False, default="NORMAL")
+    idempotency_key: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    plan: Mapped[dict[str, Any] | None] = mapped_column(JSONVariant, nullable=True)
+    result: Mapped[dict[str, Any] | None] = mapped_column(JSONVariant, nullable=True)
+    tainted: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utcnow
+    )
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class TaskStep(Base):
+    __tablename__ = "task_steps"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('PENDING', 'WAITING_APPROVAL', 'QUEUED', 'RUNNING', 'SUCCEEDED', "
+            "'FAILED', 'SKIPPED', 'CANCELLED', 'TIMED_OUT')",
+            name="ck_task_steps_status",
+        ),
+        UniqueConstraint("task_id", "step_index", name="uq_task_steps_task_step_index"),
+        Index("ix_task_steps_user_id", "user_id"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    task_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("tasks.id", ondelete="CASCADE"), nullable=False
+    )
+    step_index: Mapped[int] = mapped_column(Integer, nullable=False)
+    agent: Mapped[str] = mapped_column(String(64), nullable=False)
+    tool_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    tool_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    args_hash: Mapped[str] = mapped_column(String(80), nullable=False)
+    input: Mapped[dict[str, Any]] = mapped_column(JSONVariant, nullable=False, default=dict)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="PENDING")
+    output: Mapped[dict[str, Any] | None] = mapped_column(JSONVariant, nullable=True)
+    error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class Approval(Base):
+    __tablename__ = "approvals"
+    __table_args__ = (
+        CheckConstraint("risk_level IN ('L1', 'L2', 'L3')", name="ck_approvals_risk_level"),
+        CheckConstraint(
+            "status IN ('PENDING', 'APPROVED', 'REJECTED', 'EXPIRED', 'INVALIDATED', 'CONSUMED')",
+            name="ck_approvals_status",
+        ),
+        Index("ix_approvals_user_status_expires", "user_id", "status", "expires_at"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    task_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("tasks.id", ondelete="CASCADE"), nullable=False
+    )
+    step_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("task_steps.id", ondelete="CASCADE"), nullable=False
+    )
+    user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    device_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("devices.id", ondelete="SET NULL"), nullable=True
+    )
+    tool_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    tool_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    args_hash: Mapped[str] = mapped_column(String(80), nullable=False)
+    target_resource: Mapped[str] = mapped_column(String(256), nullable=False)
+    action_summary: Mapped[str] = mapped_column(Text, nullable=False)
+    risk_level: Mapped[str] = mapped_column(String(8), nullable=False)
+    nonce: Mapped[str] = mapped_column(String(64), nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="PENDING")
+    requires_step_up: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    decided_by_device_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    decision_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class ToolDefinition(Base):
+    __tablename__ = "tool_definitions"
+
+    tool_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    version: Mapped[str] = mapped_column(String(32), primary_key=True)
+    definition: Mapped[dict[str, Any]] = mapped_column(JSONVariant, nullable=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utcnow
+    )
+
+
+class ToolPermission(Base):
+    __tablename__ = "tool_permissions"
+    __table_args__ = (
+        CheckConstraint(
+            "permission_level IN ('DISABLED', 'AUTO', 'PRE_APPROVED', 'ASK_EACH_TIME')",
+            name="ck_tool_permissions_level",
+        ),
+        UniqueConstraint("user_id", "device_id", "tool_id", name="uq_tool_permissions_scope"),
+        Index("ix_tool_permissions_user_id", "user_id"),
+        Index(
+            "uq_tool_permissions_default_scope",
+            "user_id",
+            "tool_id",
+            unique=True,
+            postgresql_where=text("device_id IS NULL"),
+            sqlite_where=text("device_id IS NULL"),
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    device_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("devices.id", ondelete="SET NULL"), nullable=True
+    )
+    tool_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    permission_level: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="ASK_EACH_TIME"
+    )
+    constraints: Mapped[dict[str, Any]] = mapped_column(JSONVariant, nullable=False, default=dict)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utcnow, onupdate=_utcnow
     )

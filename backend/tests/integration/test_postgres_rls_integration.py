@@ -174,6 +174,11 @@ def test_postgres_s31_alembic_upgrade_constraints_and_downgrade() -> None:
             "user_budgets",
             "idempotency_keys",
             "execution_logs",
+            "tasks",
+            "task_steps",
+            "approvals",
+            "tool_definitions",
+            "tool_permissions",
         }
         assert expected.issubset(tables)
 
@@ -184,9 +189,9 @@ def test_postgres_s31_alembic_upgrade_constraints_and_downgrade() -> None:
                     "SELECT relname, relrowsecurity, relforcerowsecurity "
                     "FROM pg_class WHERE relname = ANY(:names)"
                 ),
-                {"names": list(expected - {"users"})},
+                {"names": list(expected - {"users", "tool_definitions"})},
             ).fetchall()
-            assert len(rls_rows) == len(expected) - 1
+            assert len(rls_rows) == len(expected) - 2
             for _name, rls_on, rls_force in rls_rows:
                 assert rls_on is True
                 assert rls_force is True
@@ -211,7 +216,41 @@ def test_postgres_s31_alembic_upgrade_constraints_and_downgrade() -> None:
                 ),
                 {"lid": uuid4(), "uid": uid},
             )
+        with pytest.raises(DBAPIError), engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO tasks "
+                    "(id, user_id, status, priority, tainted, created_at) "
+                    "VALUES (:tid, :uid, 'INVALID_STATE', 'NORMAL', false, NOW())"
+                ),
+                {"tid": uuid4(), "uid": uid},
+            )
+        # Deferred FK on execution_logs.task_id -> tasks(id)
+        with pytest.raises(DBAPIError), engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO execution_logs "
+                    "(id, user_id, seq, task_id, action, outcome, metadata, prev_hash, hash, "
+                    "created_at) "
+                    "VALUES (:lid, :uid, 2, :missing_tid, 'fk.check', 'SUCCEEDED', '{}'::jsonb, "
+                    "decode('00', 'hex'), decode('00', 'hex'), NOW())"
+                ),
+                {"lid": uuid4(), "uid": uid, "missing_tid": uuid4()},
+            )
         engine.dispose()
+
+        # Downgrade 0002 -> 0001 then upgrade back to head before full base downgrade
+        command.downgrade(cfg, "0001_phase1_core_tables")
+        engine_mid = create_engine(sa_temp_url)
+        mid_tables = set(inspect(engine_mid).get_table_names())
+        assert "users" in mid_tables
+        assert "tasks" not in mid_tables
+        engine_mid.dispose()
+
+        command.upgrade(cfg, "head")
+        engine_reupgraded = create_engine(sa_temp_url)
+        assert expected.issubset(set(inspect(engine_reupgraded).get_table_names()))
+        engine_reupgraded.dispose()
 
         # Downgrade restore path check
         command.downgrade(cfg, "base")

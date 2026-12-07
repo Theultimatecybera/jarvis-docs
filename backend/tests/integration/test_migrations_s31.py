@@ -38,6 +38,11 @@ def test_s31_alembic_forward_and_downgrade_on_disposable_db(tmp_path: Path) -> N
             "user_budgets",
             "idempotency_keys",
             "execution_logs",
+            "tasks",
+            "task_steps",
+            "approvals",
+            "tool_definitions",
+            "tool_permissions",
         }
         assert expected.issubset(tables)
 
@@ -59,6 +64,16 @@ def test_s31_alembic_forward_and_downgrade_on_disposable_db(tmp_path: Path) -> N
                     "VALUES ('00000000-0000-0000-0000-000000000002', "
                     "'00000000-0000-0000-0000-000000000001', 1, 'x', 'BOGUS', '{}', "
                     "X'00', X'00', '2026-12-07T00:00:00Z')"
+                )
+            )
+        with pytest.raises(IntegrityError), engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO tasks "
+                    "(id, user_id, status, priority, tainted, created_at) "
+                    "VALUES ('00000000-0000-0000-0000-000000000003', "
+                    "'00000000-0000-0000-0000-000000000001', 'BOGUS_STATE', 'NORMAL', 0, "
+                    "'2026-12-07T00:00:00Z')"
                 )
             )
         engine.dispose()

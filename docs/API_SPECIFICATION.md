@@ -9,7 +9,7 @@ All endpoints require authentication unless explicitly marked public.
 - Header `Idempotency-Key` (UUID) is required on `POST /tasks`, `POST /conversations/{id}/messages`, approval decisions and other side-effecting POSTs. Same key and same body returns the original response; same key and different body returns `IDEMPOTENCY_CONFLICT`.
 - Lists use cursor pagination: `?limit=50&cursor=...`; the response includes `next_cursor`.
 - Rate limits are returned in `RateLimit-*` headers; exceeding them returns `RATE_LIMITED`.
-- Endpoints marked "step-up" require a fresh step-up assertion (`POST /auth/step-up`).
+- Endpoints marked "step-up" require a fresh step-up assertion (`POST /auth/step-up`), passed via the `X-Step-Up-Token` request header.
 - Public endpoints: `GET /healthz`, `GET /readyz` (no data beyond status). Metrics and admin endpoints are not public.
 
 ## 1. Authentication and devices

@@ -7,12 +7,10 @@
 ## Context
 A Windows service running in Session 0 cannot interact with the user's desktop window station, launch interactive GUI apps reliably, or drive Windows UI Automation. Meanwhile, exposing inbound ports or running with UAC elevation increases attack surface.
 
-## Decision
-Run the desktop bridge (implemented in **Phase 5**) as an **unelevated signed background process in the signed-in user's interactive Windows session**, started at logon with a system tray indicator and local emergency stop hotkey. It connects outbound over WSS (`/ws/v1/bridge`) to the cloud gateway and accepts local IPC from the Tauri UI over a user-ACL-restricted named pipe.
-
-## Open Decision (Spike in Phase 0 / Phase 5)
-- Bridge implementation runtime: **Python vs Rust** remains to be finalized after the Phase 0 Windows UI Automation + outbound WSS spike.
+## Decision (Updated for Phase 5 Vertical Slice)
+- **Runtime**: **Python** (`bridge/jarvis_bridge/`), started as an unelevated user-session process using the host's installed `python.exe`, avoiding compiled third-party wheels where possible (pure-Python RFC 8032 Ed25519 + RFC 8785 JCS + Windows `crypt32.dll` DPAPI via `ctypes`) so Windows Smart App Control does not block unsigned native extensions.
+- Run the desktop bridge as an **unelevated signed/trusted background process in the signed-in user's interactive Windows session**, started at logon with a tray/status indicator and local emergency stop control. It connects outbound over WSS (`/ws/v1/bridge`) to the cloud gateway and accepts local IPC over a user-ACL-restricted named pipe in later iterations.
 
 ## Consequences
-- **Positive:** Interactive desktop automation works reliably without UAC elevation or Session-0 isolation failures.
+- **Positive:** Interactive desktop automation works reliably without UAC elevation or Session-0 isolation failures, and pure-Python bridge execution avoids Smart App Control binary blocks.
 - **Negative:** Desktop automation is only available while the user's interactive session is signed in and unlocked (`DEVICE_OFFLINE` otherwise).
