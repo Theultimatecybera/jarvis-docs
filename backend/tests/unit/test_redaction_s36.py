@@ -1,0 +1,48 @@
+"""Scenario S-36: Structured JSON log redaction and secret scrubbing."""
+
+from __future__ import annotations
+
+import json
+import logging
+
+from jarvis.monitoring.logging import JsonRedactingFormatter
+from jarvis.security.redaction import redact_mapping, redact_text
+
+
+def test_s36_redact_text_and_mapping() -> None:
+    raw = "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.abcdef123456.sig123 sk-proj-abcdef1234567890"
+    cleaned = redact_text(raw)
+    assert "eyJhbGciOiJIUzI1NiJ9" not in cleaned
+    assert "sk-proj-" not in cleaned
+
+    nested = redact_mapping(
+        {
+            "refresh_token": "secret-refresh-value",
+            "content": "Sensitive user prompt",
+            "nested": {"api_key": "sk-1234567890abcdef123456", "safe": "ok"},
+        }
+    )
+    assert nested["refresh_token"] == "[REDACTED]"
+    assert nested["content"] == "[REDACTED]"
+    assert nested["nested"]["api_key"] == "[REDACTED]"
+    assert nested["nested"]["safe"] == "ok"
+
+
+def test_s36_json_formatter_scrubs_secrets() -> None:
+    fmt = JsonRedactingFormatter()
+    rec = logging.LogRecord(
+        name="jarvis.test",
+        level=logging.INFO,
+        pathname=__file__,
+        lineno=1,
+        msg="Failed auth with Bearer mysecrettoken123 and sk-live-1234567890abcdef",
+        args=(),
+        exc_info=None,
+    )
+    rec.extra_fields = {"authorization": "Bearer abcdef", "path": "/api/v1/me"}
+    rendered = fmt.format(rec)
+    parsed = json.loads(rendered)
+    assert "mysecrettoken123" not in rendered
+    assert "sk-live-" not in rendered
+    assert parsed["fields"]["authorization"] == "[REDACTED]"
+    assert parsed["fields"]["path"] == "/api/v1/me"

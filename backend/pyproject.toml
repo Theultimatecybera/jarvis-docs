@@ -9,31 +9,31 @@ description = "JARVIS personal AI assistant backend (Phase 0/1)"
 readme = "../README.md"
 requires-python = ">=3.12"
 dependencies = [
-    "fastapi==0.115.12",
-    "uvicorn[standard]==0.34.0",
-    "pydantic==2.11.7",
-    "pydantic-settings==2.9.1",
-    "sqlalchemy[asyncio]==2.0.41",
-    "asyncpg==0.30.0",
-    "psycopg[binary]==3.2.9",
-    "alembic==1.15.2",
-    "redis==5.2.1",
-    "httpx==0.28.1",
-    "PyJWT==2.10.1",
-    "opentelemetry-api==1.33.1",
-    "opentelemetry-sdk==1.33.1",
-    "opentelemetry-exporter-otlp-proto-http==1.33.1",
-    "pgvector==0.4.1",
+    "fastapi==0.165.2",
+    "uvicorn==0.55.0",
+    "pydantic==2.14.4",
+    "pydantic-settings==2.16.4",
+    "sqlalchemy==2.0.41",
+    "asyncpg==0.32.0",
+    "psycopg[binary]==3.3.9",
+    "alembic==1.20.1",
+    "redis==8.2.0",
+    "httpx==0.29.0",
+    "PyJWT==2.15.1",
+    "opentelemetry-api==1.46.1",
+    "opentelemetry-sdk==1.46.1",
+    "opentelemetry-exporter-otlp-proto-http==1.46.1",
+    "pgvector==0.5.1",
 ]
 
 [project.optional-dependencies]
 dev = [
-    "pytest==8.3.5",
-    "pytest-asyncio==0.26.0",
-    "aiosqlite==0.21.0",
-    "ruff==0.11.10",
+    "pytest==9.2.0",
+    "pytest-asyncio==1.5.0",
+    "aiosqlite==0.22.1",
+    "ruff==0.17.6",
     "mypy==1.15.0",
-    "pip-audit==2.9.0",
+    "pip-audit==2.10.1",
 ]
 
 [tool.hatch.build.targets.wheel]
@@ -46,7 +46,7 @@ src = ["src", "tests"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "S", "SIM"]
-ignore = ["S101"]
+ignore = ["S101", "B008"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S105", "S106", "S108"]
@@ -65,4 +65,5 @@ ignore_missing_imports = true
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 pythonpath = ["src"]
