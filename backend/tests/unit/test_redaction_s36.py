@@ -22,6 +22,8 @@ def test_s36_redact_text_and_mapping() -> None:
     assert "my_jwt_val" not in redact_text(
         "GET /ws/v1/session?token=my_jwt_val&last_event_id=evt_1"
     )
+    assert "secret_ws_ticket_123" not in redact_text("GET /ws/v1/session?ticket=secret_ws_ticket_123")
+    assert "my_jwt_val" not in redact_text("GET /ws/v1/session?token=my_jwt_val&last_event_id=evt_1")
 
     nested = redact_mapping(
         {
