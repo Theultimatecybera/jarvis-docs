@@ -29,7 +29,12 @@ class OIDCProvider(ABC):
 
 
 class MockOIDCProvider(OIDCProvider):
-    """Local development & test OIDC provider; never allowed outside local/test."""
+    """Local development OIDC provider; strictly refuses to start unless APP_ENV=local."""
+
+    def __init__(self, *, app_env: str) -> None:
+        if app_env != "local":
+            raise RuntimeError("MockOIDCProvider may only be used when APP_ENV=local")
+        self.app_env = app_env
 
     async def authenticate(self, req: LoginRequest) -> OIDCIdentity:
         email = (req.email or "").strip().lower()
@@ -99,9 +104,7 @@ class HTTPXOAuthOIDCProvider(OIDCProvider):
 
 
 def build_oidc_provider(settings: Settings) -> OIDCProvider:
-    """Select OIDC provider cleanly while failing closed in non-local environments."""
+    """Select OIDC provider cleanly while failing closed outside APP_ENV=local."""
     if settings.auth_mode == "mock":
-        if settings.app_env not in {"local", "test"}:
-            raise RuntimeError("MockOIDCProvider cannot be enabled outside local/test environments")
-        return MockOIDCProvider()
+        return MockOIDCProvider(app_env=settings.app_env)
     return HTTPXOAuthOIDCProvider(settings)

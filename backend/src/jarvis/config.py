@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import secrets
 from decimal import Decimal
 from functools import lru_cache
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -30,10 +31,7 @@ class Settings(BaseSettings):
     auth_audience: str = Field(default="jarvis-api", alias="AUTH_AUDIENCE")
     auth_mode: str = Field(default="mock", alias="AUTH_MODE")
     allow_registration: bool = Field(default=False, alias="ALLOW_REGISTRATION")
-    jwt_secret: str = Field(
-        default="local-dev-only-jwt-secret-change-in-prod-min-32b",
-        alias="JWT_SECRET",
-    )
+    jwt_secret: str | None = Field(default=None, alias="JWT_SECRET")
     access_token_ttl_seconds: int = Field(default=900, alias="ACCESS_TOKEN_TTL_SECONDS")
     refresh_token_ttl_seconds: int = Field(default=2592000, alias="REFRESH_TOKEN_TTL_SECONDS")
     ws_ticket_ttl_seconds: int = Field(default=30, alias="WS_TICKET_TTL_SECONDS")
@@ -75,6 +73,32 @@ class Settings(BaseSettings):
         default=120,
         alias="RATE_LIMIT_REQUESTS_PER_MINUTE",
     )
+
+    @model_validator(mode="after")
+    def _validate_security_defaults(self) -> Settings:
+        if self.app_env != "local" and not self.jwt_secret_is_valid():
+            raise ValueError(
+                "JWT_SECRET must be set to a non-placeholder secret (>= 32 chars) "
+                "when APP_ENV is not 'local'."
+            )
+        return self
+
+    def jwt_secret_is_valid(self) -> bool:
+        val = (self.jwt_secret or "").strip()
+        return len(val) >= 32 and val != "replace-me"
+
+    def resolve_jwt_secret(self) -> str:
+        """Return configured JWT_SECRET or generate an ephemeral local-only secret."""
+        if self.jwt_secret_is_valid():
+            assert self.jwt_secret is not None
+            return self.jwt_secret
+        if self.app_env != "local":
+            raise RuntimeError(
+                "JWT_SECRET must be configured (>= 32 chars) in non-local environments."
+            )
+        ephemeral = secrets.token_urlsafe(48)
+        self.jwt_secret = ephemeral
+        return ephemeral
 
     @property
     def cors_origins_list(self) -> list[str]:

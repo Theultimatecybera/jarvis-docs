@@ -46,6 +46,7 @@ def create_app(
     enable_redis: bool = True,
 ) -> FastAPI:
     cfg = settings or get_settings()
+    cfg.resolve_jwt_secret()
     configure_logging(cfg.log_level)
     configure_otel(otlp_endpoint=cfg.otel_exporter_otlp_endpoint)
 

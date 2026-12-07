@@ -31,7 +31,7 @@ Each threat has an ID, the main controls and the test scenarios (S-xx, Testing S
 ## 3. Controls
 ### Identity
 - Use established authentication (OIDC/OAuth or a reputable auth service).
-- Short-lived access tokens (about 10–15 minutes) and rotating refresh tokens bound to the device; reuse of an old refresh token revokes the whole session family.
+- Short-lived access tokens (about 10–15 minutes) and rotating refresh tokens bound to the device (`<user_id>.<secret>` opaque format, stored as SHA-256 `refresh_token_hash` so `app.user_id` RLS stays fail-closed during refresh lookup); reuse of an old refresh token revokes the whole session family.
 - MFA/passkeys where available.
 - Device pairing and revocation.
 - Pairing: one-time token valid 5 minutes, created from an authenticated session with step-up, redeemed once; the new device generates its own key pair and sends only the public key; the private key stays in Windows Credential Manager/DPAPI (TPM-backed where available) or Android Keystore.

@@ -59,8 +59,8 @@ async def session_ws(ws: WebSocket) -> None:
     await ws.accept()
     seq_counter = [0]
 
-    # Support reconnect replay via query param (last_event_id or last_id)
-    initial_last_id = ws.query_params.get("last_event_id") or ws.query_params.get("last_id")
+    # Support reconnect replay via query param (last_event_id)
+    initial_last_id = ws.query_params.get("last_event_id")
     if initial_last_id:
         missed = await chat_service.event_buffer.events_after(claims.user_id, initial_last_id)
         for ev in missed:
@@ -84,7 +84,7 @@ async def session_ws(ws: WebSocket) -> None:
                 continue
 
             if client_msg.type == "session.ping":
-                resume_id = client_msg.last_event_id or client_msg.last_id
+                resume_id = client_msg.last_event_id
                 if resume_id:
                     missed = await chat_service.event_buffer.events_after(claims.user_id, resume_id)
                     for ev in missed:

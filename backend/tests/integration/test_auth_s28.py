@@ -2,24 +2,28 @@
 
 from __future__ import annotations
 
+from uuid import UUID, uuid4
+
 from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
 from jarvis.database.models import ExecutionLog, Session
+from jarvis.database.session import set_rls_user
 
 
 async def test_auth_login_me_logout_and_register_disabled(client: AsyncClient) -> None:
+    email = f"owner_{uuid4().hex[:8]}@jarvis.local"
     reg = await client.post(
         "/api/v1/auth/register",
-        json={"email": "owner@jarvis.local", "device_name": "PC", "platform": "windows"},
+        json={"email": email, "device_name": "PC", "platform": "windows"},
     )
     assert reg.status_code == 403
     assert reg.json()["error"]["code"] == "PERMISSION_DENIED"
 
     login = await client.post(
         "/api/v1/auth/login",
-        json={"email": "owner@jarvis.local", "device_name": "Workstation", "platform": "windows"},
+        json={"email": email, "device_name": "Workstation", "platform": "windows"},
     )
     assert login.status_code == 200
     data = login.json()["data"]
@@ -28,7 +32,7 @@ async def test_auth_login_me_logout_and_register_disabled(client: AsyncClient) -
 
     me = await client.get("/api/v1/me", headers=headers)
     assert me.status_code == 200
-    assert me.json()["data"]["email"] == "owner@jarvis.local"
+    assert me.json()["data"]["email"] == email
 
     patched = await client.patch("/api/v1/me", headers=headers, json={"locale": "hi"})
     assert patched.status_code == 200
@@ -49,12 +53,14 @@ async def test_auth_login_me_logout_and_register_disabled(client: AsyncClient) -
 async def test_s28_refresh_token_reuse_revokes_session_family(
     client: AsyncClient, db_engine: AsyncEngine
 ) -> None:
+    email = f"s28_{uuid4().hex[:8]}@jarvis.local"
     login = await client.post(
         "/api/v1/auth/login",
-        json={"email": "s28@jarvis.local", "device_name": "Phone", "platform": "android"},
+        json={"email": email, "device_name": "Phone", "platform": "android"},
     )
     assert login.status_code == 200
     d1 = login.json()["data"]
+    user_id = UUID(d1["user_id"])
     rt1 = d1["refresh_token"]
 
     # Normal rotation rt1 -> rt2
@@ -77,17 +83,29 @@ async def test_s28_refresh_token_reuse_revokes_session_family(
     assert me2.status_code == 401
 
     sf = async_sessionmaker(db_engine, expire_on_commit=False)
-    async with sf() as db:
-        sessions = (await db.execute(select(Session))).scalars().all()
+    async with sf() as db, db.begin():
+        await set_rls_user(db, user_id)
+        sessions = (
+            (await db.execute(select(Session).where(Session.user_id == user_id))).scalars().all()
+        )
+        assert len(sessions) == 2
         assert all(s.revoked_at is not None for s in sessions)
-        logs = (await db.execute(select(ExecutionLog))).scalars().all()
+        logs = (
+            (await db.execute(select(ExecutionLog).where(ExecutionLog.user_id == user_id)))
+            .scalars()
+            .all()
+        )
         assert any(log.action == "auth.refresh_reuse" and log.outcome == "DENIED" for log in logs)
 
 
 async def test_device_revocation_blocks_access_and_refresh(client: AsyncClient) -> None:
     login = await client.post(
         "/api/v1/auth/login",
-        json={"email": "devrev@jarvis.local", "device_name": "Pixel", "platform": "android"},
+        json={
+            "email": f"devrev_{uuid4().hex[:8]}@jarvis.local",
+            "device_name": "Pixel",
+            "platform": "android",
+        },
     )
     d = login.json()["data"]
     headers = {"Authorization": f"Bearer {d['access_token']}"}

@@ -44,3 +44,11 @@
 - Write unit, contract, and integration tests alongside every feature (`pytest` for backend, `vitest`/`jest` for clients).
 - Critical scenarios (`docs/TESTING_STRATEGY.md`) are tagged with their `S-xx` identifier in test names/docstrings.
 - Never skip, weaken, or mock away security assertions to make CI pass.
+
+## 6. Local Host Note (Windows Smart App Control)
+- Dependency pins in `backend/pyproject.toml` target CI/Linux production containers.
+- If running locally on a Windows host where Windows Application Control blocks unsigned `.pyd` extensions inside `.venv` (e.g., `sqlalchemy` Cython extensions or `mypy`/`librt`), reinstall those dev tools locally as pure-Python without modifying `pyproject.toml`:
+  ```powershell
+  .\backend\.venv\Scripts\python.exe -m pip install --force-reinstall --no-deps --no-binary sqlalchemy "sqlalchemy==2.0.41"
+  .\backend\.venv\Scripts\python.exe -m pip install --force-reinstall --no-deps --no-binary mypy "mypy==1.15.0"
+  ```

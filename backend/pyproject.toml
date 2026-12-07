@@ -13,7 +13,7 @@ dependencies = [
     "uvicorn==0.55.0",
     "pydantic==2.14.4",
     "pydantic-settings==2.16.4",
-    "sqlalchemy==2.0.41",
+    "sqlalchemy[asyncio]==2.0.41",
     "asyncpg==0.32.0",
     "psycopg[binary]==3.3.9",
     "alembic==1.20.1",

@@ -15,7 +15,11 @@ def test_s24_ws_ticket_auth_streaming_and_reconnect_replay(app: FastAPI) -> None
 
     login = client.post(
         "/api/v1/auth/login",
-        json={"email": "ws@jarvis.local", "device_name": "Desktop", "platform": "windows"},
+        json={
+            "email": f"ws_{uuid4().hex[:8]}@jarvis.local",
+            "device_name": "Desktop",
+            "platform": "windows",
+        },
     )
     assert login.status_code == 200
     access_token = login.json()["data"]["access_token"]

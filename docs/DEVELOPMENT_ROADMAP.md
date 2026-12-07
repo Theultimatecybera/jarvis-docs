@@ -52,6 +52,7 @@ Exit: inspectable, editable memory; deletion removes vectors and derived data (S
 - Step-up authentication.
 - Server-side emergency stop.
 - Audit logs, idempotency, cancellation and budget enforcement.
+- Add foreign key constraints on `execution_logs.task_id` and `usage_records.task_id` referencing `tasks(id)` (deferred from Phase 1 migration until `tasks` exists).
 
 Exit: no tool can execute outside policy (S-03, S-04, S-05, S-11, S-17, S-18, S-33 pass).
 
@@ -83,6 +84,7 @@ Exit: five core agents complete tested tasks through the policy engine and meet 
 - Email read/draft/send and calendar read/create/update (OAuth with PKCE, minimal scopes).
 - Productivity, Communication and Memory agents.
 - Usage and cost dashboard.
+- Add foreign key constraint on `conversations.project_id` referencing `projects(id)` (deferred from Phase 1 migration until `projects` exists).
 
 Exit: useful personal productivity workflows (S-22, S-40, S-41 pass).
 

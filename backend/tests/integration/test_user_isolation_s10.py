@@ -18,8 +18,9 @@ async def _login(client: AsyncClient, email: str) -> tuple[dict[str, str], str]:
 
 
 async def test_s10_user_a_data_isolated_from_user_b(client: AsyncClient) -> None:
-    headers_a, dev_a = await _login(client, "usera@jarvis.local")
-    headers_b, _ = await _login(client, "userb@jarvis.local")
+    suffix = uuid4().hex[:8]
+    headers_a, dev_a = await _login(client, f"usera_{suffix}@jarvis.local")
+    headers_b, _ = await _login(client, f"userb_{suffix}@jarvis.local")
 
     conv = await client.post(
         "/api/v1/conversations", headers=headers_a, json={"title": "User A Private"}

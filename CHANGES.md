@@ -41,3 +41,7 @@ Limits of the check: it proves the documents agree with each other, not that the
 4. Monthly budget and per-task cost cap.
 5. Product name before any public release ("JARVIS" belongs to a third party).
 6. Scope: this is a large plan for one developer; the roadmap now says to build a thin end-to-end slice first and cut P1 breadth, never P0 security items, if time runs short.
+
+## Phase 1 doc alignments (2026-12-07)
+- Documented the `<user_id>.<secret>` opaque refresh token format (for fail-closed `app.user_id` RLS lookup) in `docs/API_SPECIFICATION.md` and `docs/SECURITY_DESIGN.md`.
+- Tracked deferred foreign key migrations (`execution_logs.task_id`, `usage_records.task_id` in Phase 4; `conversations.project_id` in Phase 7) in `docs/DEVELOPMENT_ROADMAP.md`.

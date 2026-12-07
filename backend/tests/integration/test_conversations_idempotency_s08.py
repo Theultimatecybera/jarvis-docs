@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from httpx import AsyncClient
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
 from jarvis.database.models import Message, UsageRecord
+from jarvis.database.session import set_rls_user
 
 
 async def _login(client: AsyncClient, email: str) -> tuple[dict[str, str], str]:
@@ -24,7 +25,8 @@ async def _login(client: AsyncClient, email: str) -> tuple[dict[str, str], str]:
 async def test_s08_idempotency_and_usage_records(
     client: AsyncClient, db_engine: AsyncEngine
 ) -> None:
-    headers, _ = await _login(client, "s08@jarvis.local")
+    headers, uid_str = await _login(client, f"s08_{uuid4().hex[:8]}@jarvis.local")
+    user_id = UUID(uid_str)
 
     conv_resp = await client.post(
         "/api/v1/conversations",
@@ -83,9 +85,18 @@ async def test_s08_idempotency_and_usage_records(
     assert conflict.json()["error"]["code"] == "IDEMPOTENCY_CONFLICT"
 
     sf = async_sessionmaker(db_engine, expire_on_commit=False)
-    async with sf() as db:
-        msg_count = (await db.execute(select(func.count()).select_from(Message))).scalar_one()
-        usage_count = (await db.execute(select(func.count()).select_from(UsageRecord))).scalar_one()
+    async with sf() as db, db.begin():
+        await set_rls_user(db, user_id)
+        msg_count = (
+            await db.execute(
+                select(func.count()).select_from(Message).where(Message.user_id == user_id)
+            )
+        ).scalar_one()
+        usage_count = (
+            await db.execute(
+                select(func.count()).select_from(UsageRecord).where(UsageRecord.user_id == user_id)
+            )
+        ).scalar_one()
         assert msg_count == 2
         assert usage_count == 1
 
@@ -95,7 +106,7 @@ async def test_s08_idempotency_and_usage_records(
 
 
 async def test_s23_budget_exceeded_blocks_model_call(client: AsyncClient) -> None:
-    headers, _ = await _login(client, "budget@jarvis.local")
+    headers, _ = await _login(client, f"budget_{uuid4().hex[:8]}@jarvis.local")
     conv_resp = await client.post("/api/v1/conversations", headers=headers, json={"title": "B"})
     conv_id = conv_resp.json()["data"]["id"]
 

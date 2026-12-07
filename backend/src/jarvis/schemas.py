@@ -239,7 +239,6 @@ class WsClientMessage(BaseModel):
     conversation_id: UUID | None = None
     task_id: UUID | None = None
     last_event_id: str | None = None
-    last_id: str | None = None
     payload: dict[str, Any] = Field(default_factory=dict)
 
 

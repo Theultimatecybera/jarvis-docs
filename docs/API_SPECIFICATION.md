@@ -15,7 +15,7 @@ All endpoints require authentication unless explicitly marked public.
 ## 1. Authentication and devices
 - POST `/auth/register` — create account (disabled by default; single-owner setup only).
 - POST `/auth/login` — authenticate.
-- POST `/auth/refresh` — rotate refresh token (reuse revokes the session family).
+- POST `/auth/refresh` — rotate refresh token (reuse revokes the session family). Refresh tokens use the opaque `<user_id>.<secret>` format so the server can bind PostgreSQL RLS (`app.user_id`) before verifying the SHA-256 `refresh_token_hash`.
 - POST `/auth/logout` — revoke current session.
 - POST `/auth/step-up` — passkey/biometric assertion; returns a short-lived step-up token.
 - POST `/auth/ws-ticket` — single-use 30 s ticket for opening the WebSocket (no tokens in URLs).

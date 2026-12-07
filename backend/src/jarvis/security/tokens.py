@@ -58,7 +58,7 @@ def create_access_token(
         "iat": int(now.timestamp()),
         "exp": int(exp.timestamp()),
     }
-    return str(jwt.encode(payload, settings.jwt_secret, algorithm="HS256"))
+    return str(jwt.encode(payload, settings.resolve_jwt_secret(), algorithm="HS256"))
 
 
 def decode_access_token(token: str, settings: Settings) -> AccessClaims:
@@ -66,7 +66,7 @@ def decode_access_token(token: str, settings: Settings) -> AccessClaims:
     try:
         payload = jwt.decode(
             token,
-            settings.jwt_secret,
+            settings.resolve_jwt_secret(),
             algorithms=["HS256"],
             audience=settings.auth_audience,
             issuer=settings.auth_issuer,

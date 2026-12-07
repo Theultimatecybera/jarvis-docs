@@ -32,7 +32,11 @@ async def test_health_ready_settings_and_otel_spans(client: AsyncClient) -> None
 
     login = await client.post(
         "/api/v1/auth/login",
-        json={"email": "otel@jarvis.local", "device_name": "PC", "platform": "windows"},
+        json={
+            "email": f"otel_{uuid4().hex[:8]}@jarvis.local",
+            "device_name": "PC",
+            "platform": "windows",
+        },
     )
     headers = {"Authorization": f"Bearer {login.json()['data']['access_token']}"}
 
