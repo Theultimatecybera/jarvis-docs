@@ -44,7 +44,51 @@ export interface WsServerEvent {
   seq: number;
   timestamp: string;
   conversation_id?: string | null;
+  task_id?: string | null;
   payload: Record<string, unknown>;
+}
+
+export interface ApprovalItem {
+  id: string;
+  task_id: string;
+  step_id: string;
+  device_id: string | null;
+  tool_id: string;
+  tool_version: string;
+  args_hash: string;
+  args: Record<string, unknown>;
+  target_resource: string;
+  action_summary: string;
+  risk_level: "L1" | "L2" | "L3";
+  status: string;
+  requires_step_up: boolean;
+  expires_at: string;
+  decided_at: string | null;
+  decision_reason: string | null;
+}
+
+export interface TaskItem {
+  id: string;
+  conversation_id: string | null;
+  status: string;
+  priority: string;
+  tainted: boolean;
+  result: Record<string, unknown> | null;
+  error_code: string | null;
+  pending_approval: ApprovalItem | null;
+}
+
+export interface EmergencyStopStatus {
+  active: boolean;
+  emergency_stop_at: string | null;
+}
+
+export class ApiClientError extends Error {
+  code: string;
+  constructor(code: string, message: string) {
+    super(message);
+    this.code = code;
+  }
 }
 
 const DEFAULT_API_BASE = "http://localhost:8000";
@@ -73,7 +117,10 @@ async function apiRequest<T>(
   const resp = await fetch(`${getApiBase()}${path}`, { ...options, headers });
   const body = (await resp.json()) as ApiEnvelope<T>;
   if (!resp.ok || body.error || body.data === null) {
-    throw new Error(body.error?.message ?? `Request failed (${resp.status})`);
+    throw new ApiClientError(
+      body.error?.code ?? "HTTP_ERROR",
+      body.error?.message ?? `Request failed (${resp.status})`
+    );
   }
   return body.data;
 }
@@ -142,4 +189,99 @@ export async function requestWsTicket(accessToken: string): Promise<string> {
     accessToken
   );
   return data.ticket;
+}
+
+export async function createTask(
+  accessToken: string,
+  goal: string,
+  conversationId?: string
+): Promise<TaskItem> {
+  return apiRequest<TaskItem>(
+    "/api/v1/tasks",
+    {
+      method: "POST",
+      body: JSON.stringify({
+        goal,
+        conversation_id: conversationId ?? null
+      })
+    },
+    accessToken
+  );
+}
+
+export async function listPendingApprovals(accessToken: string): Promise<ApprovalItem[]> {
+  const data = await apiRequest<{ items: ApprovalItem[] }>(
+    "/api/v1/approvals?status=PENDING",
+    { method: "GET" },
+    accessToken
+  );
+  return data.items;
+}
+
+export async function approveTask(
+  accessToken: string,
+  taskId: string,
+  approvalId: string,
+  argsHash: string
+): Promise<TaskItem> {
+  return apiRequest<TaskItem>(
+    `/api/v1/tasks/${taskId}/approve`,
+    {
+      method: "POST",
+      body: JSON.stringify({ approval_id: approvalId, args_hash: argsHash })
+    },
+    accessToken
+  );
+}
+
+export async function rejectTask(
+  accessToken: string,
+  taskId: string,
+  approvalId: string,
+  argsHash: string
+): Promise<TaskItem> {
+  return apiRequest<TaskItem>(
+    `/api/v1/tasks/${taskId}/reject`,
+    {
+      method: "POST",
+      body: JSON.stringify({ approval_id: approvalId, args_hash: argsHash, reason: "Rejected by user" })
+    },
+    accessToken
+  );
+}
+
+export async function cancelTask(accessToken: string, taskId: string): Promise<TaskItem> {
+  return apiRequest<TaskItem>(`/api/v1/tasks/${taskId}/cancel`, { method: "POST" }, accessToken);
+}
+
+export async function activateEmergencyStop(
+  accessToken: string
+): Promise<EmergencyStopStatus> {
+  return apiRequest<EmergencyStopStatus>(
+    "/api/v1/emergency-stop",
+    { method: "POST" },
+    accessToken
+  );
+}
+
+export async function resumeEmergencyStop(
+  accessToken: string,
+  assertion = "mock-step-up"
+): Promise<EmergencyStopStatus> {
+  const stepUp = await apiRequest<{ step_up_token: string }>(
+    "/api/v1/auth/step-up",
+    {
+      method: "POST",
+      body: JSON.stringify({ method: "mock", assertion })
+    },
+    accessToken
+  );
+  return apiRequest<EmergencyStopStatus>(
+    "/api/v1/emergency-stop",
+    {
+      method: "DELETE",
+      headers: { "X-Step-Up-Token": stepUp.step_up_token }
+    },
+    accessToken
+  );
 }

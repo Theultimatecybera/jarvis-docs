@@ -163,6 +163,8 @@ jobs:
         run: pip install httpx==0.29.0 websockets==17.4
       - name: Verify live HTTP + real WebSocket streaming and reconnect replay
         run: python3 tools/smoke_ws_live.py --base-url http://localhost:8000 --wait-seconds 60
+      - name: Verify live bridge pairing, approval, signed envelope, and estop vertical slice
+        run: python3 tools/smoke_bridge_vertical_slice.py --base-url http://localhost:8000 --wait-seconds 60
       - name: Dump compose logs on failure
         if: failure()
         run: docker compose logs --no-color

@@ -1,15 +1,25 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
+  ApiClientError,
+  ApprovalItem,
   AuthTokens,
   ChatMessageItem,
   Conversation,
   WsServerEvent,
+  activateEmergencyStop,
+  approveTask,
+  cancelTask,
   createConversation,
+  createTask,
   getWsBase,
   listConversations,
   listMessages,
-  requestWsTicket
+  listPendingApprovals,
+  rejectTask,
+  requestWsTicket,
+  resumeEmergencyStop
 } from "../api/client";
+import { ApprovalModal } from "./ApprovalModal";
 
 interface ChatScreenProps {
   auth: AuthTokens;
@@ -29,6 +39,12 @@ export function ChatScreen({ auth, onLogout }: ChatScreenProps) {
   const [sending, setSending] = useState(false);
   const [wsState, setWsState] = useState<"connecting" | "connected" | "offline">("connecting");
   const [error, setError] = useState<string | null>(null);
+  const [pendingApproval, setPendingApproval] = useState<ApprovalItem | null>(null);
+  const [approvalBusy, setApprovalBusy] = useState(false);
+  const [approvalMismatch, setApprovalMismatch] = useState(false);
+  const [estopActive, setEstopActive] = useState(false);
+  const [estopBusy, setEstopBusy] = useState(false);
+  const [taskStatusNote, setTaskStatusNote] = useState<string | null>(null);
 
   const wsRef = useRef<WebSocket | null>(null);
   const lastEventIdRef = useRef<string | null>(null);
@@ -44,6 +60,12 @@ export function ChatScreen({ auth, onLogout }: ChatScreenProps) {
       }
       setConversations(items);
       setActiveConvId((prev) => prev ?? items[0].id);
+      try {
+        const pending = await listPendingApprovals(auth.access_token);
+        if (pending.length > 0) setPendingApproval(pending[0]);
+      } catch {
+        // Ignore if approvals endpoint is unavailable in lightweight test mocks
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load conversations");
     } finally {
@@ -121,6 +143,22 @@ export function ChatScreen({ auth, onLogout }: ChatScreenProps) {
             }
             return next;
           });
+        } else if (data.type === "approval.required") {
+          const item = data.payload as unknown as ApprovalItem;
+          if (item && item.id) {
+            setPendingApproval(item);
+            setApprovalMismatch(false);
+          }
+        } else if (data.type === "approval.decided") {
+          const decidedId = typeof data.payload.approval_id === "string" ? data.payload.approval_id : "";
+          setPendingApproval((curr) => (curr && curr.id === decidedId ? null : curr));
+        } else if (data.type === "task.updated") {
+          const status = typeof data.payload.status === "string" ? data.payload.status : "";
+          if (status) {
+            setTaskStatusNote(`Task status: ${status}`);
+          }
+        } else if (data.type === "emergency_stop.changed") {
+          setEstopActive(data.payload.active === true);
         } else if (data.type === "error") {
           const msg =
             typeof data.payload.message === "string" ? data.payload.message : "Stream error";
@@ -202,6 +240,102 @@ export function ChatScreen({ auth, onLogout }: ChatScreenProps) {
     );
   };
 
+  const handleRunTask = async () => {
+    const goal = input.trim();
+    if (!goal || approvalBusy) return;
+    setError(null);
+    setTaskStatusNote(null);
+    setApprovalMismatch(false);
+    try {
+      const task = await createTask(auth.access_token, goal, activeConvId ?? undefined);
+      setInput("");
+      setTaskStatusNote(`Task status: ${task.status}`);
+      if (task.pending_approval) {
+        setPendingApproval(task.pending_approval);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Task request failed");
+    }
+  };
+
+  const handleApprove = async () => {
+    if (!pendingApproval || approvalBusy) return;
+    setApprovalBusy(true);
+    setError(null);
+    try {
+      const updated = await approveTask(
+        auth.access_token,
+        pendingApproval.task_id,
+        pendingApproval.id,
+        pendingApproval.args_hash
+      );
+      setPendingApproval(null);
+      setApprovalMismatch(false);
+      setTaskStatusNote(`Task status: ${updated.status}`);
+    } catch (err) {
+      if (err instanceof ApiClientError && err.code === "APPROVAL_MISMATCH") {
+        setApprovalMismatch(true);
+      } else {
+        setError(err instanceof Error ? err.message : "Approval failed");
+      }
+    } finally {
+      setApprovalBusy(false);
+    }
+  };
+
+  const handleReject = async () => {
+    if (!pendingApproval || approvalBusy) return;
+    setApprovalBusy(true);
+    try {
+      const updated = await rejectTask(
+        auth.access_token,
+        pendingApproval.task_id,
+        pendingApproval.id,
+        pendingApproval.args_hash
+      );
+      setPendingApproval(null);
+      setTaskStatusNote(`Task status: ${updated.status}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Reject failed");
+    } finally {
+      setApprovalBusy(false);
+    }
+  };
+
+  const handleCancelTask = async () => {
+    if (!pendingApproval || approvalBusy) return;
+    setApprovalBusy(true);
+    try {
+      const updated = await cancelTask(auth.access_token, pendingApproval.task_id);
+      setPendingApproval(null);
+      setTaskStatusNote(`Task status: ${updated.status}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Cancel failed");
+    } finally {
+      setApprovalBusy(false);
+    }
+  };
+
+  const handleToggleEmergencyStop = async () => {
+    if (estopBusy) return;
+    setEstopBusy(true);
+    setError(null);
+    try {
+      if (estopActive) {
+        const res = await resumeEmergencyStop(auth.access_token);
+        setEstopActive(res.active);
+      } else {
+        const res = await activateEmergencyStop(auth.access_token);
+        setEstopActive(res.active);
+        setPendingApproval(null);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Emergency stop action failed");
+    } finally {
+      setEstopBusy(false);
+    }
+  };
+
   return (
     <div style={{ display: "grid", gridTemplateRows: "auto 1fr", height: "100%" }}>
       <header className="shell-header">
@@ -235,11 +369,15 @@ export function ChatScreen({ auth, onLogout }: ChatScreenProps) {
           <button
             type="button"
             className="btn"
-            disabled
-            title="Emergency stop activates in Phase 4/5"
-            style={{ borderColor: "var(--danger)", color: "var(--danger)" }}
+            disabled={estopBusy}
+            onClick={() => void handleToggleEmergencyStop()}
+            style={{
+              borderColor: "var(--danger)",
+              color: estopActive ? "#fff" : "var(--danger)",
+              backgroundColor: estopActive ? "var(--danger)" : "transparent"
+            }}
           >
-            Emergency Stop (Phase 4)
+            {estopActive ? "STOP ACTIVE — Resume" : "Emergency Stop"}
           </button>
           <button type="button" className="btn" onClick={() => void onLogout()}>
             Sign out
@@ -346,6 +484,11 @@ export function ChatScreen({ auth, onLogout }: ChatScreenProps) {
               gap: "0.65rem"
             }}
           >
+            {taskStatusNote && (
+              <div style={{ color: "var(--text-secondary)", fontSize: "0.85rem" }}>
+                {taskStatusNote}
+              </div>
+            )}
             {error && (
               <div role="alert" style={{ color: "var(--danger)", fontSize: "0.875rem" }}>
                 {error}
@@ -384,6 +527,14 @@ export function ChatScreen({ auth, onLogout }: ChatScreenProps) {
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
               />
+              <button
+                className="btn"
+                type="button"
+                disabled={!input.trim()}
+                onClick={() => void handleRunTask()}
+              >
+                Run Action
+              </button>
               <button className="btn btn-primary" type="submit" disabled={sending || !input.trim()}>
                 {sending ? "Streaming..." : "Send"}
               </button>
@@ -391,6 +542,16 @@ export function ChatScreen({ auth, onLogout }: ChatScreenProps) {
           </form>
         </main>
       </div>
+      {pendingApproval && (
+        <ApprovalModal
+          approval={pendingApproval}
+          busy={approvalBusy}
+          mismatchWarning={approvalMismatch}
+          onApprove={() => void handleApprove()}
+          onReject={() => void handleReject()}
+          onCancelTask={() => void handleCancelTask()}
+        />
+      )}
     </div>
   );
 }
