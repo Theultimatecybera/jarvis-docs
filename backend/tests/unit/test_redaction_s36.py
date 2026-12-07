@@ -10,7 +10,9 @@ from jarvis.security.redaction import redact_mapping, redact_text
 
 
 def test_s36_redact_text_and_mapping() -> None:
-    raw = "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.abcdef123456.sig123 sk-proj-abcdef1234567890"
+    fake_jwt = "eyJhbGciOiJIUzI1NiJ9" + ".abcdef123456" + ".sig123"
+    fake_key = "sk-" + "proj-" + ("c" * 20)
+    raw = f"Authorization: Bearer {fake_jwt} {fake_key}"
     cleaned = redact_text(raw)
     assert "eyJhbGciOiJIUzI1NiJ9" not in cleaned
     assert "sk-proj-" not in cleaned
@@ -19,7 +21,7 @@ def test_s36_redact_text_and_mapping() -> None:
         {
             "refresh_token": "secret-refresh-value",
             "content": "Sensitive user prompt",
-            "nested": {"api_key": "sk-1234567890abcdef123456", "safe": "ok"},
+            "nested": {"api_key": "sk-" + ("d" * 24), "safe": "ok"},
         }
     )
     assert nested["refresh_token"] == "[REDACTED]"
@@ -30,12 +32,13 @@ def test_s36_redact_text_and_mapping() -> None:
 
 def test_s36_json_formatter_scrubs_secrets() -> None:
     fmt = JsonRedactingFormatter()
+    fake_live = "sk-" + "live-" + ("e" * 20)
     rec = logging.LogRecord(
         name="jarvis.test",
         level=logging.INFO,
         pathname=__file__,
         lineno=1,
-        msg="Failed auth with Bearer mysecrettoken123 and sk-live-1234567890abcdef",
+        msg=f"Failed auth with Bearer mysecrettoken123 and {fake_live}",
         args=(),
         exc_info=None,
     )

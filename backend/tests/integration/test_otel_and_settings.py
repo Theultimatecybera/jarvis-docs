@@ -75,7 +75,7 @@ async def test_openai_compatible_sse_streaming_parses_deltas_and_usage() -> None
     provider = OpenAICompatibleAIProvider(
         provider_name="openai",
         model_name="gpt-4o-mini",
-        api_key="sk-test-1234567890abcdef1234567890",
+        api_key="sk-" + "test-" + ("a" * 24),
         base_url="https://api.example.invalid/v1",
     )
 

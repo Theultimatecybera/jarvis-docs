@@ -47,10 +47,11 @@ async def test_openai_compatible_fails_honestly_when_unconfigured() -> None:
 
 
 async def test_openai_compatible_handles_provider_network_error_safely() -> None:
+    fake_key = "sk-" + "test-" + ("b" * 24)
     provider = OpenAICompatibleAIProvider(
         provider_name="openai",
         model_name="gpt-4o-mini",
-        api_key="sk-test-1234567890abcdef1234567890",
+        api_key=fake_key,
         base_url="https://api.example.invalid/v1",
     )
     mock_client = MagicMock()
