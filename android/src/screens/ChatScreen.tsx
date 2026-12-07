@@ -155,6 +155,22 @@ export function ChatScreen({ apiBase, auth, onLogout }: ChatScreenProps) {
     };
   }, [connectWs]);
 
+  const handleNewChat = async () => {
+    try {
+      const conv = await createConversation(
+        apiBase,
+        auth.access_token,
+        `Mobile Chat ${conversations.length + 1}`
+      );
+      setConversations((prev) => [conv, ...prev]);
+      setActiveConvId(conv.id);
+      setMessages([]);
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not create conversation");
+    }
+  };
+
   const handleSend = () => {
     const content = input.trim();
     if (!content || !activeConvId || sending) return;
@@ -208,14 +224,24 @@ export function ChatScreen({ apiBase, auth, onLogout }: ChatScreenProps) {
             {conversations[0] ? ` • ${conversations[0].title}` : ""}
           </Text>
         </View>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Sign out"
-          style={styles.headerBtn}
-          onPress={() => void onLogout()}
-        >
-          <Text style={styles.headerBtnText}>Sign out</Text>
-        </Pressable>
+        <View style={styles.headerActions}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="New chat"
+            style={styles.headerBtn}
+            onPress={() => void handleNewChat()}
+          >
+            <Text style={styles.headerBtnText}>+ New</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Sign out"
+            style={styles.headerBtn}
+            onPress={() => void onLogout()}
+          >
+            <Text style={styles.headerBtnText}>Sign out</Text>
+          </Pressable>
+        </View>
       </View>
 
       <FlatList
@@ -319,6 +345,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 8
+  },
+  headerActions: {
+    flexDirection: "row",
+    gap: 8
   },
   headerBtnText: {
     color: colors.textPrimary,

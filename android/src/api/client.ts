@@ -1,3 +1,5 @@
+import { DEFAULT_EMULATOR_API_BASE } from "../config/env";
+
 export interface ApiErrorBody {
   code: string;
   message: string;
@@ -48,7 +50,7 @@ export interface WsServerEvent {
 }
 
 /** Android emulator reaches host localhost via 10.0.2.2 */
-export const DEFAULT_ANDROID_API_BASE = "http://10.0.2.2:8000";
+export const DEFAULT_ANDROID_API_BASE = DEFAULT_EMULATOR_API_BASE;
 
 export function toWsBase(apiBase: string): string {
   return apiBase.replace(/\/+$/, "").replace(/^http/, "ws");

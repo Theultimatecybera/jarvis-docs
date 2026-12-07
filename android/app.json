@@ -1,4 +1,35 @@
 {
-  "name": "JarvisAndroid",
-  "displayName": "JARVIS"
+  "expo": {
+    "name": "JARVIS",
+    "slug": "jarvis-android",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "scheme": "jarvis",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#070B14",
+    "android": {
+      "package": "local.jarvis.android",
+      "allowBackup": false,
+      "blockedPermissions": [
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.SYSTEM_ALERT_WINDOW"
+      ],
+      "adaptiveIcon": {
+        "backgroundColor": "#070B14"
+      }
+    },
+    "plugins": [
+      [
+        "expo-secure-store",
+        {
+          "configureAndroidBackup": false
+        }
+      ]
+    ],
+    "extra": {
+      "appEnv": "local",
+      "apiBaseUrl": "http://10.0.2.2:8000"
+    }
+  }
 }

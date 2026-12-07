@@ -7,16 +7,15 @@ import {
   TextInput,
   View
 } from "react-native";
-import { DEFAULT_ANDROID_API_BASE } from "../api/client";
 import { colors, typography } from "../theme/tokens";
-
 interface LoginScreenProps {
+  initialApiBase: string;
   onSignedIn: (apiBase: string, email: string, displayName: string) => Promise<void>;
   errorMessage: string | null;
 }
 
-export function LoginScreen({ onSignedIn, errorMessage }: LoginScreenProps) {
-  const [apiBase, setApiBase] = useState(DEFAULT_ANDROID_API_BASE);
+export function LoginScreen({ initialApiBase, onSignedIn, errorMessage }: LoginScreenProps) {
+  const [apiBase, setApiBase] = useState(initialApiBase);
   const [email, setEmail] = useState("owner@jarvis.local");
   const [displayName, setDisplayName] = useState("JARVIS Owner");
   const [busy, setBusy] = useState(false);
