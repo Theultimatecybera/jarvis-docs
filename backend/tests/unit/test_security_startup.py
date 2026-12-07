@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
+from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from jarvis.api.app import create_app
@@ -27,7 +30,10 @@ def test_mock_oidc_provider_refuses_non_local_environments() -> None:
             build_oidc_provider(cfg)
 
 
-def test_jwt_secret_has_no_default_and_fails_in_non_local_envs() -> None:
+def test_jwt_secret_has_no_default_and_fails_in_non_local_envs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("JWT_SECRET", raising=False)
     local_cfg = Settings(_env_file=None, APP_ENV="local")
     assert local_cfg.jwt_secret is None
 
@@ -59,3 +65,25 @@ def test_jwt_secret_has_no_default_and_fails_in_non_local_envs() -> None:
         )
         with pytest.raises(RuntimeError, match="JWT_SECRET"):
             create_app(settings=bypassed, enable_redis=False)
+
+
+def test_local_app_starts_when_object_storage_env_unset(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.delenv("OBJECT_STORAGE_ENDPOINT", raising=False)
+    monkeypatch.delenv("OBJECT_STORAGE_BUCKET", raising=False)
+    db_path = tmp_path / "local_no_obj.db"
+    cfg = Settings(
+        _env_file=None,
+        APP_ENV="local",
+        DATABASE_URL=f"sqlite+aiosqlite:///{db_path.as_posix()}",
+        REDIS_URL="",
+    )
+    assert cfg.object_storage_endpoint is None
+    assert cfg.object_storage_bucket is None
+
+    app = create_app(settings=cfg, enable_redis=False)
+    with TestClient(app) as client:
+        resp = client.get("/healthz")
+        assert resp.status_code == 200
+        assert resp.json()["data"]["status"] == "ok"

@@ -17,9 +17,7 @@ from jarvis.api.app import create_app
 from jarvis.config import Settings
 from jarvis.database.models import Base
 from jarvis.database.session import normalize_async_database_url
-from jarvis.errors import ErrorCode, JarvisError
-from jarvis.schemas import LoginRequest
-from jarvis.security.oidc import OIDCIdentity, OIDCProvider
+from tests.oidc_stub import TestOIDCProvider
 
 _SKIPPED_TESTS: list[str] = []
 
@@ -36,24 +34,6 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
             print(f" - {nodeid}")
         if exitstatus == 0:
             session.exitstatus = 1
-
-
-class _TestOIDCProvider(OIDCProvider):
-    """Test-suite OIDC stub so non-local APP_ENV=test can run without MockOIDCProvider."""
-
-    async def authenticate(self, req: LoginRequest) -> OIDCIdentity:
-        email = (req.email or "").strip().lower()
-        code = (req.authorization_code or "").strip()
-        if not email and not code:
-            raise JarvisError(ErrorCode.AUTH_REQUIRED, "Test credentials required.")
-        resolved_email = email or f"{code}@jarvis.local"
-        display_name = (req.display_name or resolved_email.split("@")[0].title()).strip()
-        return OIDCIdentity(
-            subject=f"test-oidc:{resolved_email}",
-            email=resolved_email,
-            display_name=display_name,
-            locale="en",
-        )
 
 
 @pytest.fixture
@@ -97,7 +77,7 @@ async def app(test_settings: Settings, db_engine: AsyncEngine) -> FastAPI:
         settings=test_settings,
         engine=db_engine,
         ai_provider=MockAIProvider(),
-        oidc_provider=_TestOIDCProvider(),
+        oidc_provider=TestOIDCProvider(),
         enable_redis=bool(test_settings.redis_url),
     )
 

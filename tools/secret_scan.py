@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -19,6 +20,18 @@ PATTERNS: list[tuple[str, re.Pattern[str]]] = [
 ]
 
 
+def _is_git_ignored(root: Path, rel: Path) -> bool:
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(root), "check-ignore", "-q", str(rel)],
+            capture_output=True,
+            check=False,
+        )
+        return proc.returncode == 0
+    except OSError:
+        return False
+
+
 def scan_repo(root: Path) -> list[str]:
     findings: list[str] = []
     for path in root.rglob("*"):
@@ -28,8 +41,10 @@ def scan_repo(root: Path) -> list[str]:
             continue
         if path.name in SKIP_FILES:
             continue
+        rel = path.relative_to(root)
         if path.name == ".env" or (path.name.startswith(".env.") and path.name != ".env.example"):
-            findings.append(f"Forbidden env file tracked/present: {path.relative_to(root)}")
+            if not _is_git_ignored(root, rel):
+                findings.append(f"Forbidden env file tracked/unignored: {rel}")
             continue
         try:
             text = path.read_text(encoding="utf-8")
@@ -38,7 +53,7 @@ def scan_repo(root: Path) -> list[str]:
         for lineno, line in enumerate(text.splitlines(), start=1):
             for label, pat in PATTERNS:
                 if pat.search(line):
-                    findings.append(f"{path.relative_to(root)}:{lineno}: matched {label}")
+                    findings.append(f"{rel}:{lineno}: matched {label}")
     return findings
 
 

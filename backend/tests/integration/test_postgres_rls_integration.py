@@ -146,6 +146,7 @@ def test_postgres_s31_alembic_upgrade_constraints_and_downgrade() -> None:
     admin_conn_str = PG_ADMIN_URL.replace("postgresql+psycopg://", "postgresql://", 1)
     base_url, _ = admin_conn_str.rsplit("/", 1)
     temp_url = f"{base_url}/{temp_db}"
+    sa_temp_url = temp_url.replace("postgresql://", "postgresql+psycopg://", 1)
 
     with psycopg.connect(admin_conn_str, autocommit=True) as conn:
         conn.execute(f'CREATE DATABASE "{temp_db}"')
@@ -159,7 +160,7 @@ def test_postgres_s31_alembic_upgrade_constraints_and_downgrade() -> None:
         # Forward migration
         command.upgrade(cfg, "head")
 
-        engine = create_engine(temp_url)
+        engine = create_engine(sa_temp_url)
         tables = set(inspect(engine).get_table_names())
         expected = {
             "users",
@@ -214,7 +215,7 @@ def test_postgres_s31_alembic_upgrade_constraints_and_downgrade() -> None:
 
         # Downgrade restore path check
         command.downgrade(cfg, "base")
-        engine_after = create_engine(temp_url)
+        engine_after = create_engine(sa_temp_url)
         assert not expected.intersection(set(inspect(engine_after).get_table_names()))
         engine_after.dispose()
     finally:

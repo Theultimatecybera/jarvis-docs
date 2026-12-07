@@ -43,11 +43,11 @@ class Settings(BaseSettings):
     embedding_model: str = Field(default="model-name", alias="EMBEDDING_MODEL")
     voice_provider: str = Field(default="provider-name", alias="VOICE_PROVIDER")
 
-    object_storage_endpoint: str = Field(
-        default="http://localhost:9000",
+    object_storage_endpoint: str | None = Field(
+        default=None,
         alias="OBJECT_STORAGE_ENDPOINT",
     )
-    object_storage_bucket: str = Field(default="jarvis-local", alias="OBJECT_STORAGE_BUCKET")
+    object_storage_bucket: str | None = Field(default=None, alias="OBJECT_STORAGE_BUCKET")
     secrets_backend: str = Field(default="vault", alias="SECRETS_BACKEND")
     envelope_signing_key_ref: str = Field(
         default="secret://jarvis/envelope-signing",

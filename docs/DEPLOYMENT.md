@@ -13,7 +13,7 @@ Suggested services (a `docker-compose.yml` should provide them):
 - PostgreSQL with pgvector.
 - Redis.
 - Worker process.
-- Local object storage emulator if needed.
+- Local object storage: any S3-compatible emulator, added in Phase 7 (note: MinIO's public Docker Hub images are no longer available).
 
 Desktop bridge runs on the Windows host, not inside the cloud backend container.
 

@@ -45,3 +45,4 @@ Limits of the check: it proves the documents agree with each other, not that the
 ## Phase 1 doc alignments (2026-12-07)
 - Documented the `<user_id>.<secret>` opaque refresh token format (for fail-closed `app.user_id` RLS lookup) in `docs/API_SPECIFICATION.md` and `docs/SECURITY_DESIGN.md`.
 - Tracked deferred foreign key migrations (`execution_logs.task_id`, `usage_records.task_id` in Phase 4; `conversations.project_id` in Phase 7) in `docs/DEVELOPMENT_ROADMAP.md`.
+- Updated `docs/DEPLOYMENT.md` §2 to defer local S3-compatible object storage emulation to Phase 7 (noting MinIO public images are no longer available) and listed Phase 7 evaluation candidates in `docs/adrs/README.md`.
