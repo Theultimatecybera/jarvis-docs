@@ -111,3 +111,23 @@ def test_mock_step_up_and_ephemeral_signing_key_refuse_non_local() -> None:
         if env != "test":
             with pytest.raises(RuntimeError, match="ENVELOPE_SIGNING_PRIVATE_KEY_B64"):
                 ServerKeyset.from_settings(cfg)
+
+
+def test_dev_pair_and_run_refuses_unless_app_env_local(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import sys
+
+    tools_dir = Path(__file__).resolve().parents[3] / "tools"
+    if str(tools_dir) not in sys.path:
+        sys.path.insert(0, str(tools_dir))
+    import dev_pair_and_run
+
+    monkeypatch.delenv("APP_ENV", raising=False)
+    assert dev_pair_and_run.main([]) == 1
+
+    for env in ("test", "staging", "production"):
+        monkeypatch.setenv("APP_ENV", env)
+        with pytest.raises(RuntimeError, match="APP_ENV must be 'local'"):
+            dev_pair_and_run.require_local_env()
+        assert dev_pair_and_run.main([]) == 1

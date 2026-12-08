@@ -366,9 +366,11 @@ def test_emergency_stop_expiry_reject_offline_and_disabled_tool(
 
         import asyncio
 
+        from sqlalchemy import update
         from sqlalchemy.ext.asyncio import create_async_engine
         from sqlalchemy.pool import NullPool
 
+        from jarvis.database.models import Approval
         from jarvis.database.session import normalize_async_database_url
 
         async def _expire_approval() -> None:
@@ -385,8 +387,9 @@ def test_emergency_stop_expiry_reject_offline_and_disabled_tool(
                             {"uid": user_id},
                         )
                     await conn.execute(
-                        text("UPDATE approvals SET expires_at = :past WHERE id = :aid"),
-                        {"past": datetime.now(UTC) - timedelta(seconds=5), "aid": UUID(app2["id"])},
+                        update(Approval)
+                        .where(Approval.id == UUID(app2["id"]))
+                        .values(expires_at=datetime.now(UTC) - timedelta(seconds=5))
                     )
             finally:
                 await temp_engine.dispose()
