@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 from datetime import UTC, datetime
 from decimal import Decimal
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -79,6 +80,80 @@ def test_rfc8785_and_ed25519_envelope_signing_and_tamper_detection() -> None:
     norm_b64, fp = validate_ed25519_public_key(base64.urlsafe_b64encode(pub_raw).decode("ascii"))
     assert fp.startswith("sha256:")
     assert len(norm_b64) > 30
+
+
+def test_bidirectional_cross_verification_between_backend_and_bridge(tmp_path: Path) -> None:
+    """Cross-test: ServerKeyset <-> BridgeVerifier and Bridge sign <-> Backend verify."""
+    import sys
+    from datetime import timedelta
+
+    bridge_root = Path(__file__).resolve().parents[3] / "bridge"
+    if str(bridge_root) not in sys.path:
+        sys.path.insert(0, str(bridge_root))
+
+    from jarvis_bridge.crypto import generate_keypair, sign_canonical_frame
+    from jarvis_bridge.nonce_store import SqliteNonceStore
+    from jarvis_bridge.verifier import BridgeEnvelopeVerifier
+
+    from jarvis.security.envelopes import verify_raw_signature
+
+    cfg = Settings(_env_file=None, APP_ENV="local")
+    keyset = ServerKeyset.from_settings(cfg)
+    nonce_store = SqliteNonceStore(tmp_path / "cross_nonces.db")
+    verifier = BridgeEnvelopeVerifier(
+        device_id="dev-cross-1",
+        server_public_key_b64=keyset.public_key_b64,
+        nonce_store=nonce_store,
+    )
+    now = datetime.now(UTC)
+    signed_by_backend = keyset.sign_envelope(
+        {
+            "v": 1,
+            "type": "tool.invoke",
+            "task_id": "t-cross",
+            "step_id": "s-cross",
+            "approval_id": "a-cross",
+            "tool": "app.launch",
+            "tool_version": "1.0.0",
+            "args": {"app_id": "calc"},
+            "args_hash": compute_args_hash({"app_id": "calc"}),
+            "device_id": "dev-cross-1",
+            "nonce": "cross-nonce-123456",
+            "issued_at": now.isoformat(),
+            "expires_at": (now + timedelta(seconds=120)).isoformat(),
+        }
+    )
+    # 1. Envelope signed by Backend (cryptography) MUST verify inside Bridge (pure Python)
+    verifier.verify(signed_by_backend)
+    nonce_store.close()
+
+    # 2. Result & handshake signed by Bridge (pure Python) MUST verify inside Backend (cryptography)
+    dev_seed, dev_pub = generate_keypair()
+    dev_pub_b64 = base64.b64encode(dev_pub).decode("ascii")
+    result_signed_by_bridge = sign_canonical_frame(
+        {
+            "v": 1,
+            "type": "tool.result",
+            "task_id": "t-cross",
+            "step_id": "s-cross",
+            "nonce": "bridge-res-0001",
+            "outcome": "SUCCEEDED",
+            "output": {"launched": True, "app_id": "calc", "pid": 99, "executable": "calc.exe"},
+            "error_code": None,
+            "error_message": None,
+            "timestamp": now.isoformat(),
+        },
+        dev_seed,
+    )
+    assert verify_canonical_signature(
+        result_signed_by_bridge, result_signed_by_bridge["sig"], dev_pub_b64
+    )
+
+    from jarvis_bridge.crypto import ed25519_sign
+
+    auth_msg = b"bridge-auth:u:d:1700000000:nonce"
+    auth_sig_b64 = base64.b64encode(ed25519_sign(dev_seed, auth_msg)).decode("ascii")
+    assert verify_raw_signature(auth_msg, auth_sig_b64, dev_pub_b64) is True
 
 
 async def test_s04_planner_validates_schema_dag_and_rejects_unknown_tools() -> None:
