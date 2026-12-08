@@ -12,6 +12,7 @@ import struct
 from urllib.parse import urlparse
 
 _WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+DEFAULT_MAX_FRAME_BYTES = 1_048_576  # 1 MiB
 
 
 class WebSocketClosed(Exception):
@@ -21,6 +22,12 @@ class WebSocketClosed(Exception):
         self.reason = reason
 
 
+class WebSocketProtocolError(Exception):
+    def __init__(self, message: str, *, close_code: int = 1002) -> None:
+        super().__init__(message)
+        self.close_code = close_code
+
+
 class StdlibWebSocket:
     """Minimal asyncio RFC 6455 client supporting ws://, wss://, and custom headers."""
 
@@ -28,11 +35,14 @@ class StdlibWebSocket:
         self,
         reader: asyncio.StreamReader,
         writer: asyncio.StreamWriter,
+        *,
+        max_frame_bytes: int = DEFAULT_MAX_FRAME_BYTES,
     ) -> None:
         self._reader = reader
         self._writer = writer
         self._closed = False
         self._write_lock = asyncio.Lock()
+        self._max_frame_bytes = max_frame_bytes
 
     @classmethod
     async def connect(
@@ -42,6 +52,7 @@ class StdlibWebSocket:
         headers: dict[str, str] | None = None,
         ssl_context: ssl.SSLContext | None = None,
         timeout: float = 10.0,
+        max_frame_bytes: int = DEFAULT_MAX_FRAME_BYTES,
     ) -> StdlibWebSocket:
         parsed = urlparse(url)
         if parsed.scheme not in {"ws", "wss"} or not parsed.hostname:
@@ -100,7 +111,7 @@ class StdlibWebSocket:
             writer.close()
             raise ConnectionError("Invalid Sec-WebSocket-Accept header.")
 
-        return cls(reader, writer)
+        return cls(reader, writer, max_frame_bytes=max_frame_bytes)
 
     async def _send_frame(self, opcode: int, payload: bytes) -> None:
         if self._closed:
@@ -127,6 +138,8 @@ class StdlibWebSocket:
 
     async def recv_text(self) -> str:
         fragments: list[bytes] = []
+        buffered_bytes = 0
+        expecting_continuation = False
         while True:
             first_two = await self._reader.readexactly(2)
             b1, b2 = first_two[0], first_two[1]
@@ -138,6 +151,17 @@ class StdlibWebSocket:
                 length = struct.unpack("!H", await self._reader.readexactly(2))[0]
             elif length == 127:
                 length = struct.unpack("!Q", await self._reader.readexactly(8))[0]
+
+            if opcode >= 0x8 and (not fin or length > 125):
+                await self.close(1002)
+                raise WebSocketProtocolError("Invalid RFC 6455 control frame.", close_code=1002)
+
+            if length > self._max_frame_bytes or (buffered_bytes + length) > self._max_frame_bytes:
+                await self.close(1009)
+                raise WebSocketProtocolError(
+                    f"Frame length {length} exceeds max_frame_bytes ({self._max_frame_bytes}).",
+                    close_code=1009,
+                )
 
             mask_key = await self._reader.readexactly(4) if masked else b""
             payload = await self._reader.readexactly(length)
@@ -156,10 +180,35 @@ class StdlibWebSocket:
             if opcode == 0xA:
                 continue
 
-            if opcode in {0x1, 0x2, 0x0}:
+            if opcode in {0x1, 0x2}:
+                if expecting_continuation:
+                    await self.close(1002)
+                    raise WebSocketProtocolError(
+                        "Unexpected data frame while fragmented message is incomplete.",
+                        close_code=1002,
+                    )
                 fragments.append(payload)
+                buffered_bytes += len(payload)
                 if fin:
                     return b"".join(fragments).decode("utf-8")
+                expecting_continuation = True
+                continue
+
+            if opcode == 0x0:
+                if not expecting_continuation:
+                    await self.close(1002)
+                    raise WebSocketProtocolError(
+                        "Unexpected continuation frame outside fragmented message.",
+                        close_code=1002,
+                    )
+                fragments.append(payload)
+                buffered_bytes += len(payload)
+                if fin:
+                    return b"".join(fragments).decode("utf-8")
+                continue
+
+            await self.close(1002)
+            raise WebSocketProtocolError(f"Unsupported WebSocket opcode: {opcode}", close_code=1002)
 
     async def close(self, code: int = 1000) -> None:
         if self._closed:

@@ -12,7 +12,7 @@ dependencies = []
 
 [project.optional-dependencies]
 dev = [
-  "cryptography>=44.0",
+  "cryptography==51.0.1",
   "mypy>=1.14",
   "pytest>=8.3",
   "pytest-asyncio>=0.25",
@@ -42,3 +42,4 @@ warn_unused_ignores = true
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"

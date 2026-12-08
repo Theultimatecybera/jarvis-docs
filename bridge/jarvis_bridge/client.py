@@ -25,7 +25,7 @@ from jarvis_bridge.crypto import (
 from jarvis_bridge.executor import BridgeExecutor
 from jarvis_bridge.nonce_store import SqliteNonceStore
 from jarvis_bridge.verifier import BridgeEnvelopeVerifier, EnvelopeVerificationError
-from jarvis_bridge.ws_transport import StdlibWebSocket, WebSocketClosed
+from jarvis_bridge.ws_transport import StdlibWebSocket, WebSocketClosed, WebSocketProtocolError
 
 
 @dataclass
@@ -289,6 +289,12 @@ async def run_bridge_session(
                     break
     except WebSocketClosed:
         pass
+    except WebSocketProtocolError as exc:
+        audit.write(
+            action="bridge.ws.protocol_error",
+            outcome="DENIED",
+            detail={"code": exc.close_code, "message": str(exc)},
+        )
     finally:
         await ws.close()
         nonce_store.close()
